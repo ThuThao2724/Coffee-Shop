@@ -49,7 +49,6 @@ import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
@@ -57,7 +56,6 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.YearMonth;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -254,11 +252,21 @@ public class HrManagementService {
         HrShift shift = hrShiftRepository.findById(shiftId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Khong tim thay ca"));
         assertCanAccessBranch(actor, shift.getBranchId());
-        if (request.getName() != null) shift.setName(requireText(request.getName(), "Ten ca khong hop le"));
-        if (request.getStartTime() != null) shift.setStartTime(parseTime(request.getStartTime()));
-        if (request.getEndTime() != null) shift.setEndTime(parseTime(request.getEndTime()));
-        if (request.getBreakMinutes() != null) shift.setBreakMinutes(Math.max(0, request.getBreakMinutes()));
-        if (request.getIsActive() != null) shift.setIsActive(request.getIsActive());
+        if (request.getName() != null) {
+            shift.setName(requireText(request.getName(), "Ten ca khong hop le"));
+        }
+        if (request.getStartTime() != null) {
+            shift.setStartTime(parseTime(request.getStartTime()));
+        }
+        if (request.getEndTime() != null) {
+            shift.setEndTime(parseTime(request.getEndTime()));
+        }
+        if (request.getBreakMinutes() != null) {
+            shift.setBreakMinutes(Math.max(0, request.getBreakMinutes()));
+        }
+        if (request.getIsActive() != null) {
+            shift.setIsActive(request.getIsActive());
+        }
         return hrShiftRepository.save(shift);
     }
 
@@ -425,9 +433,15 @@ public class HrManagementService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Khong tim thay ban ghi cham cong"));
         User staff = requireUser(attendance.getUserId());
         assertCanAccessBranch(actor, staff.getBranchId());
-        if (payload.containsKey("checkInTime")) attendance.setCheckInTime(parseDateTime(payload.get("checkInTime")));
-        if (payload.containsKey("checkOutTime")) attendance.setCheckOutTime(parseDateTime(payload.get("checkOutTime")));
-        if (payload.containsKey("status")) attendance.setStatus(HrAttendance.Status.valueOf(String.valueOf(payload.get("status")).toUpperCase(Locale.ROOT)));
+        if (payload.containsKey("checkInTime")) {
+            attendance.setCheckInTime(parseDateTime(payload.get("checkInTime")));
+        }
+        if (payload.containsKey("checkOutTime")) {
+            attendance.setCheckOutTime(parseDateTime(payload.get("checkOutTime")));
+        }
+        if (payload.containsKey("status")) {
+            attendance.setStatus(HrAttendance.Status.valueOf(String.valueOf(payload.get("status")).toUpperCase(Locale.ROOT)));
+        }
         recalculateAttendance(attendance);
         attendance.setApprovedBy(actor.getId());
         attendance.setApprovedAt(LocalDateTime.now());
@@ -532,13 +546,27 @@ public class HrManagementService {
         User actor = requireAdmin(token);
         SalaryComponent component = salaryComponentRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Khong tim thay khoan luong"));
-        if (request.getName() != null) component.setName(requireText(request.getName(), "Ten khoan luong khong hop le"));
-        if (request.getType() != null) component.setType(SalaryComponent.ComponentType.valueOf(normalizeUpper(request.getType(), null)));
-        if (request.getCalculationType() != null) component.setCalculationType(SalaryComponent.CalculationType.valueOf(normalizeUpper(request.getCalculationType(), null)));
-        if (request.getAmount() != null) component.setAmount(BigDecimal.valueOf(request.getAmount()));
-        if (request.getBranchId() != null) component.setBranchId(normalizeText(request.getBranchId()));
-        if (request.getAppliesToRoles() != null) component.setAppliesToRoles(normalizeText(request.getAppliesToRoles()));
-        if (request.getIsActive() != null) component.setIsActive(request.getIsActive());
+        if (request.getName() != null) {
+            component.setName(requireText(request.getName(), "Ten khoan luong khong hop le"));
+        }
+        if (request.getType() != null) {
+            component.setType(SalaryComponent.ComponentType.valueOf(normalizeUpper(request.getType(), null)));
+        }
+        if (request.getCalculationType() != null) {
+            component.setCalculationType(SalaryComponent.CalculationType.valueOf(normalizeUpper(request.getCalculationType(), null)));
+        }
+        if (request.getAmount() != null) {
+            component.setAmount(BigDecimal.valueOf(request.getAmount()));
+        }
+        if (request.getBranchId() != null) {
+            component.setBranchId(normalizeText(request.getBranchId()));
+        }
+        if (request.getAppliesToRoles() != null) {
+            component.setAppliesToRoles(normalizeText(request.getAppliesToRoles()));
+        }
+        if (request.getIsActive() != null) {
+            component.setIsActive(request.getIsActive());
+        }
         return salaryComponentRepository.save(component);
     }
 
@@ -792,10 +820,18 @@ public class HrManagementService {
                 return value;
             });
             String status = String.valueOf(row.get("status"));
-            if ("PRESENT".equals(status)) agg.put("present", ((int) agg.get("present")) + 1);
-            if ("LATE".equals(status)) agg.put("late", ((int) agg.get("late")) + 1);
-            if ("HALF_DAY".equals(status)) agg.put("halfDay", ((int) agg.get("halfDay")) + 1);
-            if ("ABSENT".equals(status)) agg.put("absent", ((int) agg.get("absent")) + 1);
+            if ("PRESENT".equals(status)) {
+                agg.put("present", ((int) agg.get("present")) + 1);
+            }
+            if ("LATE".equals(status)) {
+                agg.put("late", ((int) agg.get("late")) + 1);
+            }
+            if ("HALF_DAY".equals(status)) {
+                agg.put("halfDay", ((int) agg.get("halfDay")) + 1);
+            }
+            if ("ABSENT".equals(status)) {
+                agg.put("absent", ((int) agg.get("absent")) + 1);
+            }
             int worked = safeInt(row.get("workedMinutes"));
             agg.put("workedMinutes", ((int) agg.get("workedMinutes")) + worked);
         }
@@ -1039,16 +1075,24 @@ public class HrManagementService {
 
         for (EmployeeSalaryComponent item : components) {
             SalaryComponent component = componentById.get(item.getSalaryComponentId());
-            if (component == null || Boolean.FALSE.equals(component.getIsActive())) continue;
+            if (component == null || Boolean.FALSE.equals(component.getIsActive())) {
+                continue;
+            }
             BigDecimal sourceAmount = item.getCustomAmount() != null ? item.getCustomAmount() : component.getAmount();
             BigDecimal calcAmount = switch (component.getCalculationType()) {
                 case FIXED_AMOUNT -> sourceAmount;
                 case PERCENT_OF_BASE -> baseEarned.multiply(sourceAmount).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
                 case PER_HOUR -> sourceAmount.multiply(workedHours);
             };
-            if (component.getType() == SalaryComponent.ComponentType.ALLOWANCE) allowance = allowance.add(calcAmount);
-            if (component.getType() == SalaryComponent.ComponentType.BONUS) bonus = bonus.add(calcAmount);
-            if (component.getType() == SalaryComponent.ComponentType.DEDUCTION) deduction = deduction.add(calcAmount);
+            if (component.getType() == SalaryComponent.ComponentType.ALLOWANCE) {
+                allowance = allowance.add(calcAmount);
+            }
+            if (component.getType() == SalaryComponent.ComponentType.BONUS) {
+                bonus = bonus.add(calcAmount);
+            }
+            if (component.getType() == SalaryComponent.ComponentType.DEDUCTION) {
+                deduction = deduction.add(calcAmount);
+            }
             details.add(PayrollDetail.builder()
                     .componentName(component.getName())
                     .componentType(mapComponentType(component.getType()))
@@ -1163,9 +1207,13 @@ public class HrManagementService {
     }
 
     private HrAttendance.Status resolveAttendanceStatus(String userId, LocalDate date, LocalDateTime checkIn, LocalDateTime checkOut) {
-        if (checkIn == null && checkOut == null) return HrAttendance.Status.ABSENT;
+        if (checkIn == null && checkOut == null) {
+            return HrAttendance.Status.ABSENT;
+        }
         WorkSchedule schedule = workScheduleRepository.findByUserIdAndDate(userId, date).orElse(null);
-        if (schedule == null) return HrAttendance.Status.PRESENT;
+        if (schedule == null) {
+            return HrAttendance.Status.PRESENT;
+        }
         HrShift shift = requireShift(schedule.getShiftId());
         LocalDateTime shiftStart = LocalDateTime.of(date, shift.getStartTime());
         if (checkIn != null && checkIn.isAfter(shiftStart.plusMinutes(LATE_TOLERANCE_MINUTES))) {
@@ -1175,7 +1223,9 @@ public class HrManagementService {
             long shiftMinutes = Math.max(1L, Duration.between(shift.getStartTime(), shift.getEndTime()).toMinutes() - (shift.getBreakMinutes() == null ? 0 : shift.getBreakMinutes()));
             long worked = Math.max(0L, Duration.between(checkIn, checkOut).toMinutes() - (shift.getBreakMinutes() == null ? 0 : shift.getBreakMinutes()));
             BigDecimal ratio = BigDecimal.valueOf(worked).divide(BigDecimal.valueOf(shiftMinutes), 4, RoundingMode.HALF_UP);
-            if (ratio.compareTo(HALF_DAY_THRESHOLD) < 0) return HrAttendance.Status.HALF_DAY;
+            if (ratio.compareTo(HALF_DAY_THRESHOLD) < 0) {
+                return HrAttendance.Status.HALF_DAY;
+            }
         }
         return HrAttendance.Status.PRESENT;
     }
@@ -1257,7 +1307,9 @@ public class HrManagementService {
     }
 
     private void assertCanAccessBranch(User actor, String branchId) {
-        if (actor.getRole() == User.Role.ADMIN) return;
+        if (actor.getRole() == User.Role.ADMIN) {
+            return;
+        }
         if (!Objects.equals(actor.getBranchId(), branchId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Khong co quyen truy cap chi nhanh nay");
         }
@@ -1290,7 +1342,9 @@ public class HrManagementService {
     }
 
     private LocalDate parseDateOrDefault(String value, LocalDate fallback) {
-        if (value == null || value.isBlank()) return fallback;
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
         return parseDate(value);
     }
 
@@ -1304,7 +1358,9 @@ public class HrManagementService {
     }
 
     private LocalDateTime parseDateTime(Object value) {
-        if (value == null) return null;
+        if (value == null) {
+            return null;
+        }
         try {
             return LocalDateTime.parse(String.valueOf(value));
         } catch (Exception ex) {
@@ -1321,7 +1377,9 @@ public class HrManagementService {
     }
 
     private String normalizeText(String value) {
-        if (value == null) return null;
+        if (value == null) {
+            return null;
+        }
         String v = value.trim();
         return v.isBlank() ? null : v;
     }
@@ -1337,7 +1395,9 @@ public class HrManagementService {
 
     private String maskEmail(String email) {
         String normalized = normalizeText(email);
-        if (normalized == null || !normalized.contains("@")) return "n***@***";
+        if (normalized == null || !normalized.contains("@")) {
+            return "n***@***";
+        }
         String[] parts = normalized.split("@", 2);
         String local = parts[0];
         String domain = parts[1];
@@ -1349,17 +1409,23 @@ public class HrManagementService {
 
     private String requireText(String value, String error) {
         String normalized = normalizeText(value);
-        if (normalized == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, error);
+        if (normalized == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, error);
+        }
         return normalized;
     }
 
     private String normalizeUpper(String value, String fallback) {
-        if (value == null || value.isBlank()) return fallback;
+        if (value == null || value.isBlank()) {
+            return fallback;
+        }
         return value.trim().toUpperCase(Locale.ROOT);
     }
 
     private String resolveBranchName(String branchId) {
-        if (branchId == null) return null;
+        if (branchId == null) {
+            return null;
+        }
         return branchRepository.findById(branchId).map(Branch::getName).orElse(null);
     }
 
@@ -1391,7 +1457,9 @@ public class HrManagementService {
                 int maxLines = 48;
                 int written = 0;
                 for (String line : lines) {
-                    if (written >= maxLines) break;
+                    if (written >= maxLines) {
+                        break;
+                    }
                     content.newLineAtOffset(0, -14);
                     content.showText(sanitizePdfText(line));
                     written++;
@@ -1423,7 +1491,9 @@ public class HrManagementService {
     }
 
     private int safeInt(Object value) {
-        if (value == null) return 0;
+        if (value == null) {
+            return 0;
+        }
         try {
             return Integer.parseInt(String.valueOf(value));
         } catch (Exception ex) {
@@ -1436,7 +1506,9 @@ public class HrManagementService {
     }
 
     private String csvCell(String value) {
-        if (value == null) return "";
+        if (value == null) {
+            return "";
+        }
         String escaped = value.replace("\"", "\"\"");
         if (escaped.contains(",") || escaped.contains("\n") || escaped.contains("\r")) {
             return "\"" + escaped + "\"";
@@ -1445,7 +1517,9 @@ public class HrManagementService {
     }
 
     private BigDecimal parseDecimal(Object value) {
-        if (value == null) return BigDecimal.ZERO;
+        if (value == null) {
+            return BigDecimal.ZERO;
+        }
         try {
             return new BigDecimal(String.valueOf(value).trim());
         } catch (Exception ex) {

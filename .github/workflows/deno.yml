@@ -132,6 +132,11 @@ jobs:
           done
           exit 1
 
+      # Style rules in config/checkstyle/checkstyle.xml (braces on every if, no unused or star imports).
+      - name: Checkstyle
+        working-directory: ${{ matrix.service }}
+        run: ./gradlew --no-daemon checkstyleMain checkstyleTest
+
   python-ai-check:
     name: Python AI Check (ai-service)
     runs-on: ubuntu-24.04

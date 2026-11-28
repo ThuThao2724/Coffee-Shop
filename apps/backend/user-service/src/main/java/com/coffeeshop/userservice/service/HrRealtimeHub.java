@@ -34,7 +34,9 @@ public class HrRealtimeHub {
     public void publish(String branchId, String type, Map<String, Object> payload) {
         String key = normalizeBranchId(branchId);
         CopyOnWriteArrayList<SseEmitter> emitters = branchEmitters.get(key);
-        if (emitters == null || emitters.isEmpty()) return;
+        if (emitters == null || emitters.isEmpty()) {
+            return;
+        }
         emittedEvents.incrementAndGet();
         for (SseEmitter emitter : emitters) {
             sendQuietly(emitter, "hr-event", Map.of(
@@ -66,7 +68,9 @@ public class HrRealtimeHub {
 
     private void removeEmitter(String branchId, SseEmitter emitter) {
         CopyOnWriteArrayList<SseEmitter> emitters = branchEmitters.get(branchId);
-        if (emitters == null) return;
+        if (emitters == null) {
+            return;
+        }
         emitters.remove(emitter);
         if (emitters.isEmpty()) {
             branchEmitters.remove(branchId);
@@ -74,7 +78,9 @@ public class HrRealtimeHub {
     }
 
     private String normalizeBranchId(String branchId) {
-        if (branchId == null) return "global";
+        if (branchId == null) {
+            return "global";
+        }
         String normalized = branchId.trim();
         return normalized.isEmpty() ? "global" : normalized;
     }

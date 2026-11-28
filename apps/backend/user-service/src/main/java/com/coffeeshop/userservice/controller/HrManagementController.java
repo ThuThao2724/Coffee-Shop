@@ -1,6 +1,5 @@
 package com.coffeeshop.userservice.controller;
 
-import com.coffeeshop.userservice.dto.StaffCreateRequest;
 import com.coffeeshop.userservice.dto.StaffResponse;
 import com.coffeeshop.userservice.dto.StaffUpdateRequest;
 import com.coffeeshop.userservice.dto.hr.BulkWorkScheduleRequest;
