@@ -1,6 +1,6 @@
 ---
-description: Sửa lỗi hệ thống Coffee Shop theo hiện trạng 2026-11-28 (dọn PR đang treo, các mục còn mở S3–S10, hoặc lỗi bạn mô tả), quy trình tái hiện → sửa → kiểm chứng → PR
-argument-hint: "[mô tả lỗi | pr | S3 | S3,S7 | dot-1 | dot-2 | ra-soat | tat-ca]"
+description: Sửa lỗi hệ thống Coffee Shop theo hiện trạng 2026-11-28 (dọn PR đang treo, các mục còn mở S5–S14, hoặc lỗi bạn mô tả), quy trình tái hiện → sửa → kiểm chứng → PR
+argument-hint: "[mô tả lỗi | pr | S14 | S12,S13 | dot-2 | dot-3 | ra-soat | tat-ca]"
 ---
 
 # Sửa lỗi hệ thống — Coffee Shop
@@ -10,14 +10,14 @@ Phạm vi lần này: **$ARGUMENTS**
 - **Để trống:** làm **Bước 0** (PR đang treo), báo cáo, rồi hỏi tôi làm gì tiếp, kèm gợi ý.
 - `pr`: chỉ làm Bước 0.
 - **Mô tả lỗi** (vd: "khách quét QR bị trắng trang"): sửa đúng lỗi đó theo *Quy trình cho mỗi lỗi*.
-- **Mã việc** (`S3`, `S3,S7`) hoặc `dot-1`, `dot-2`: làm các mục tương ứng bên dưới.
-- `ra-soat`: rà toàn hệ thống theo `.claude/commands/ra-soat-he-thong.md`, **chỉ báo cáo, chưa sửa**. Thêm lỗi tìm được vào mục *Danh sách lỗi còn mở* của file này với mã tiếp theo (S12, S13…), rồi hỏi tôi làm mục nào.
-- `tat-ca`: Bước 0 → Đợt 1 → Đợt 2. **Dừng báo cáo sau mỗi mục.**
+- **Mã việc** (`S14`, `S12,S13`) hoặc `dot-2`, `dot-3`: làm các mục tương ứng bên dưới.
+- `ra-soat`: rà toàn hệ thống theo `.claude/commands/ra-soat-he-thong.md`, **chỉ báo cáo, chưa sửa**. Thêm lỗi tìm được vào mục *Danh sách lỗi còn mở* của file này với mã tiếp theo (S15, S16…), rồi hỏi tôi làm mục nào.
+- `tat-ca`: Bước 0 → Đợt 2 → Đợt 3. **Dừng báo cáo sau mỗi mục.**
 - **Việc trước khi lên VPS** (R2, R3, R4, S8): **không làm**. Chỉ làm khi tôi gọi `/sua-loi-con-lai dot-d`.
 
 ## Hiện trạng (đo ngày 2026-11-28)
 
-- `main` ở `64401ec` (PR #31: vá `libzstd1` trong image ai-service). Luôn `git fetch origin main:main` trước khi tách nhánh mới.
+- `main` ở `980c902` (PR #32: checkstyle, S3). Luôn `git fetch origin main:main` trước khi tách nhánh mới.
 - `fix/report-chat-answer`: **đã xong (PR #28)**.
 - PR đang mở (kiểm tra 2026-11-28):
   - **#19** (user-service rò rỉ kết nối database làm đăng nhập bị treo): đã cập nhật từ `main` sau #31, merge sạch, lỗi vẫn còn trên `main` (chưa có `spring.jpa.open-in-view=false`). Frontend không còn mở `/hr/events`, nhưng ai có token nhân viên mở khoảng 10 luồng là làm treo đăng nhập.
@@ -58,6 +58,8 @@ Làm đúng theo `.claude/commands/sua-loi-du-an.md`, mục *Quy trình cho mỗ
 - **Dữ liệu demo:** `ops/scripts/demo-orders` sinh khoảng 6 tháng đơn với mã có tiền tố `demo_`; gỡ bằng `bash run.sh remove`. Khi so doanh thu hay đếm đơn để kiểm chứng, **tách riêng** đơn `demo_` khỏi đơn thật.
 - **Giao diện:** frontend đã đổi sang theme espresso & bronze (PR #22). Nút, màu, khung trang mới phải dùng lại class và biến có sẵn, không thêm màu riêng.
 - **Image Scan đỏ trên PR không đụng tới service đó:** thường là image nền vừa có lỗ hổng mới. Build lại `docker build --pull`, quét bằng Trivy 0.70.0 cùng tham số CI để biết gói nào. Gói hệ điều hành có bản vá Debian thì thêm vào dòng `--only-upgrade` của Dockerfile (như `zlib1g`, `libzstd1` ở PR #31); sửa trong **PR riêng**, merge trước, rồi cập nhật các PR khác từ `main`.
+- **`python` trên máy là trình khởi chạy Python mới:** `python - <file>` với file có dòng `#!/usr/bin/env bash` đã **chạy luôn file đó** thay vì đọc script từ stdin. Sửa file bằng công cụ sửa file; script chạy trên bản sao phải **chỉ chép kết quả về khi mọi bước qua** (đã có lần chép đè `package.json` rỗng).
+- **`git` trong Git Bash với `MSYS_NO_PATHCONV=1`** không hiểu đường dẫn `/c/...`: truyền `$(cygpath -w ...)` cho `git -C`.
 
 ---
 
@@ -78,22 +80,28 @@ Làm theo thứ tự, mỗi mục báo kết quả rồi hỏi tôi:
 
 Bằng chứng gốc của từng mục nằm ở `.claude/commands/sua-loi-con-lai.md`. Dưới đây là kết quả đo lại ngày 2026-11-28.
 
-### Đợt 1 — Sửa được ngay (S3, S7, S10)
+### Đợt 1 — Đã xong (2026-11-28)
 
-#### S3. Checkstyle có vi phạm, CI không chạy checkstyle
-- **Đo 2026-11-28:** `.github/workflows/` không có `checkstyle`. Lần đo cũ: table-service 7, user-service 47 vi phạm (đo lại, vì #23 đã sửa table-service).
-- **Việc:** sửa vi phạm, **chỉ đổi định dạng**; thêm `checkstyleMain` vào job Java của CI. **PR riêng.**
-- **Kiểm chứng:** `checkstyleMain` 0 lỗi; `gradle test` qua; `git diff -w` không có thay đổi logic; CI xanh.
+- **S3. Checkstyle:** **đã xong (PR #32).** 55 vi phạm → 0 (49 `if` thêm `{}`, 6 import thừa); bytecode 149 class giống hệt trước/sau; CI có bước *Checkstyle* (`checkstyleMain checkstyleTest`).
+- **S7. Gói dev ngừng hỗ trợ:** **đã xong phần `supertest`** (nhánh `chore/dev-deps-supertest`, chờ merge). `supertest` không được import ở đâu nên đã **gỡ** `supertest` và `@types/supertest` khỏi 6 service thay vì nâng. `rimraf@3` còn lại vì đi theo `eslint` 8 → chuyển sang **S12**.
+- **S10. Bàn 99 không có chi nhánh:** **đã xong** (xóa trực tiếp trong `tabledb`, sao lưu `pg_dumpall` trước). Đơn `COMPLETED` không đổi (16.261 đơn); 5 đơn đã hủy của bàn 99 vẫn giữ.
 
-#### S7. Gói dev đã ngừng hỗ trợ
-- **Đo 2026-11-28:** cả 6 service NestJS còn `"supertest": "^6.3.3"`.
-- **Việc:** nâng `supertest` lên 7.x (đọc release notes), tìm gói kéo `rimraf@3` (`npm ls rimraf`). Không nâng major NestJS, Jest. Lockfile tạo bằng npm 10.9 trong `node:22-bookworm-slim`.
-- **Kiểm chứng:** `npm ci` hết cảnh báo 2 gói này; lint, build, test từng service qua; `npm audit` vẫn 0/0/0.
+### Đợt 3 — Phát hiện khi làm S7 (S12, S13, S14)
 
-#### S10. Bàn 99 chưa thuộc chi nhánh nào
-- **Đo 2026-11-28:** `tabledb.tables` vẫn có bàn số 99 với `branch_id` rỗng.
-- **Việc:** hỏi tôi gán cho chi nhánh nào hay xóa. Gán thì kiểm tra chi nhánh đó chưa có bàn 99 (ràng buộc `(branch_id, number)` sẽ báo lỗi). Sao lưu trước khi sửa.
-- **Kiểm chứng:** manager chi nhánh được gán thấy bàn 99; doanh thu đơn `COMPLETED` không đổi.
+#### S12. Bộ công cụ dev cũ: `eslint` 8, `typescript-eslint` 6, `@nestjs/cli` 10
+- **Đo 2026-11-28:** cả 6 service NestJS. `npm audit` báo **10 HIGH, 5 moderate, 3 low, tất cả ở gói dev** (`@nestjs/cli`, `@typescript-eslint/*`, `glob`, `minimatch`, `picomatch`, `tmp`); `npm audit --omit=dev` = 0. `eslint` 8 đã hết hỗ trợ và kéo `rimraf@3` (`file-entry-cache` → `flat-cache`). `@nestjs/cli` 10 đang đi cùng NestJS 11. Image không chứa gói dev; bước `npm audit` trong DevSecOps dùng `|| true` nên không chặn.
+- **Việc:** **nâng major, hỏi trước.** Đề xuất: `@nestjs/cli` 11, `typescript-eslint` 8, `eslint` 9 (chuyển `.eslintrc` sang `eslint.config.mjs`). Làm thử **1 service** (api-gateway), báo diff lint, rồi mới làm 5 service còn lại. Không đổi luật lint nếu không cần.
+- **Kiểm chứng:** `npm audit` (cả dev) 0 HIGH/CRITICAL; `npm ci` hết cảnh báo `rimraf@3`, `eslint@8`; lint không sinh thay đổi code ngoài định dạng; build, test qua.
+
+#### S13. report-service: `exceljs` kéo gói ngừng hỗ trợ vào image
+- **Đo 2026-11-28:** `exceljs@4.4.0` → `unzipper@0.10.14` → `fstream@1.0.12` → `rimraf@2.7.1`; cả ba gói cuối đã ngừng hỗ trợ và nằm trong **phụ thuộc chạy thật**. Trivy hiện 0 lỗi.
+- **Việc:** xem `exceljs` có bản mới bỏ `unzipper` cũ không, hoặc dùng `overrides` nâng `unzipper` (kiểm tra API `exceljs` dùng có đổi không). Nếu không có cách an toàn: ghi "theo dõi", để Trivy báo khi có lỗ hổng.
+- **Kiểm chứng:** xuất báo cáo Excel từ trang Báo cáo vẫn mở được file; test report-service qua; Trivy 0.
+
+#### S14. payment-service khai báo gói npm `crypto` thừa
+- **Đo 2026-11-28:** `"crypto": "^1.0.1"` trong `dependencies` (gói giữ chỗ, đã ngừng hỗ trợ). Code `import { createHmac, timingSafeEqual } from 'crypto'` luôn dùng module có sẵn của Node.
+- **Việc:** gỡ khỏi `dependencies`, tạo lại lockfile bằng npm 10.9.
+- **Kiểm chứng:** lint, build, test qua; build lại image, `healthy`, Trivy 0; webhook SePay không key → `400`, có key đúng với nội dung không khớp → `200` `payment-not-found`.
 
 ### Đợt 2 — Cần tôi quyết định (S9, S5, S6)
 
