@@ -88,16 +88,26 @@ public class TableAuthFilter extends OncePerRequestFilter {
     private boolean requiresTableWriteAuth(HttpServletRequest request) {
         String method = request.getMethod().toUpperCase();
         String path = request.getRequestURI();
-        if (!path.startsWith("/api/tables")) return false;
-        if ("OPTIONS".equals(method)) return false;
-        if ("GET".equals(method)) return false;
-        if ("POST".equals(method) && path.matches("^/api/tables/[^/]+/call-(staff|waiter)$")) return false;
+        if (!path.startsWith("/api/tables")) {
+            return false;
+        }
+        if ("OPTIONS".equals(method)) {
+            return false;
+        }
+        if ("GET".equals(method)) {
+            return false;
+        }
+        if ("POST".equals(method) && path.matches("^/api/tables/[^/]+/call-(staff|waiter)$")) {
+            return false;
+        }
         return true;
     }
 
     private String bearerToken(HttpServletRequest request) {
         String auth = request.getHeader("Authorization");
-        if (auth == null || !auth.startsWith("Bearer ")) return null;
+        if (auth == null || !auth.startsWith("Bearer ")) {
+            return null;
+        }
         return auth.substring("Bearer ".length()).trim();
     }
 
@@ -133,7 +143,9 @@ public class TableAuthFilter extends OncePerRequestFilter {
 
     private byte[] signingKey() {
         byte[] key = jwtSecret.getBytes(StandardCharsets.UTF_8);
-        if (key.length >= 32) return key;
+        if (key.length >= 32) {
+            return key;
+        }
         byte[] padded = new byte[32];
         System.arraycopy(key, 0, padded, 0, key.length);
         return padded;
@@ -148,7 +160,9 @@ public class TableAuthFilter extends OncePerRequestFilter {
     private boolean constantTimeEquals(String expected, String actual) {
         byte[] expectedBytes = expected.getBytes(StandardCharsets.UTF_8);
         byte[] actualBytes = actual.getBytes(StandardCharsets.UTF_8);
-        if (expectedBytes.length != actualBytes.length) return false;
+        if (expectedBytes.length != actualBytes.length) {
+            return false;
+        }
         int result = 0;
         for (int i = 0; i < expectedBytes.length; i += 1) {
             result |= expectedBytes[i] ^ actualBytes[i];

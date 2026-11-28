@@ -61,7 +61,9 @@ public class TableService {
     }
 
     private static String normalizeBranchId(String branchId) {
-        if (branchId == null) return null;
+        if (branchId == null) {
+            return null;
+        }
         String trimmed = branchId.trim();
         return trimmed.isEmpty() ? null : trimmed;
     }
