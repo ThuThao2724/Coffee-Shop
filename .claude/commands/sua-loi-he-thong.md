@@ -17,11 +17,11 @@ Phạm vi lần này: **$ARGUMENTS**
 
 ## Hiện trạng (đo ngày 2026-11-28)
 
-- `main` ở `fe00e68` (PR #29). Luôn `git fetch origin main:main` trước khi tách nhánh mới.
+- `main` ở `64401ec` (PR #31: vá `libzstd1` trong image ai-service). Luôn `git fetch origin main:main` trước khi tách nhánh mới.
 - `fix/report-chat-answer`: **đã xong (PR #28)**.
 - PR đang mở (kiểm tra 2026-11-28):
-  - **#19** (user-service rò rỉ kết nối database làm đăng nhập bị treo): CI xanh, merge sạch, lỗi vẫn còn trên `main` (chưa có `spring.jpa.open-in-view=false`). Frontend không còn mở `/hr/events`, nhưng ai có token nhân viên mở khoảng 10 luồng là làm treo đăng nhập.
-  - **#26** (dịch chữ tiếng Anh trên trang Hóa đơn, Báo cáo, Cài đặt): merge sạch, gộp với `main` không tăng lỗi `tsc`. CI đỏ ở job Java table-service vì tải Maven thất bại 3 lần (trước khi có mirror ở #27), không do code. Cần cập nhật nhánh từ `main` để CI chạy lại.
+  - **#19** (user-service rò rỉ kết nối database làm đăng nhập bị treo): đã cập nhật từ `main` sau #31, merge sạch, lỗi vẫn còn trên `main` (chưa có `spring.jpa.open-in-view=false`). Frontend không còn mở `/hr/events`, nhưng ai có token nhân viên mở khoảng 10 luồng là làm treo đăng nhập.
+  - **#26** (dịch chữ tiếng Anh trên trang Hóa đơn, Báo cáo, Cài đặt): merge sạch, gộp với `main` không tăng lỗi `tsc`. Đã cập nhật từ `main` sau #31 (lần đỏ trước là do tải Maven thất bại và lỗ hổng `libzstd1`, không do code).
 - Frontend: `tsc --noEmit` trên `main` có **12 lỗi cũ**; sửa xong không được làm tăng.
 - 13 container đều `healthy`. Chạy trên máy Windows của tôi bằng `docker compose`, link công khai qua Cloudflare quick tunnel. **Chưa lên VPS.**
 - Phiên bản: Node 22 (6 service NestJS 11, frontend React 18 / Vite 7 / react-router 7), Spring Boot 3.5.16 / Java 17 (user-, table-service), FastAPI (ai-service), Prisma 5.22, Postgres 15.
@@ -57,6 +57,7 @@ Làm đúng theo `.claude/commands/sua-loi-du-an.md`, mục *Quy trình cho mỗ
   - Gemini có lúc chậm 15–22 giây. Gemini lỗi hay hết giờ **không** được coi là truy vấn lỗi: trả lời từ dữ liệu đã có. Câu hỏi quen thuộc (bán chạy, bán chậm…) trả lời bằng luật, không cần Gemini (xem `tests/test_report_chat_answer.py`).
 - **Dữ liệu demo:** `ops/scripts/demo-orders` sinh khoảng 6 tháng đơn với mã có tiền tố `demo_`; gỡ bằng `bash run.sh remove`. Khi so doanh thu hay đếm đơn để kiểm chứng, **tách riêng** đơn `demo_` khỏi đơn thật.
 - **Giao diện:** frontend đã đổi sang theme espresso & bronze (PR #22). Nút, màu, khung trang mới phải dùng lại class và biến có sẵn, không thêm màu riêng.
+- **Image Scan đỏ trên PR không đụng tới service đó:** thường là image nền vừa có lỗ hổng mới. Build lại `docker build --pull`, quét bằng Trivy 0.70.0 cùng tham số CI để biết gói nào. Gói hệ điều hành có bản vá Debian thì thêm vào dòng `--only-upgrade` của Dockerfile (như `zlib1g`, `libzstd1` ở PR #31); sửa trong **PR riêng**, merge trước, rồi cập nhật các PR khác từ `main`.
 
 ---
 
