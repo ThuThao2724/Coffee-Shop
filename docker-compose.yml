@@ -266,6 +266,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       REDIS_URL: redis://redis:6379
       SOCKET_IO_REDIS_ADAPTER: ${SOCKET_IO_REDIS_ADAPTER:-true}
+      # The KDS socket (start-item, complete-item, sync-request) calls order-service.
+      ORDER_SERVICE_URL: http://order-service:3001
       KAFKA_REQUIRED: ${CHAT_KAFKA_REQUIRED:-false}
       KAFKA_BROKERS: ${KAFKA_BROKERS:-}
     depends_on:
