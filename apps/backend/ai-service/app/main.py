@@ -1220,17 +1220,19 @@ def merge_recommendation_candidates(
 
 
 def build_revenue_forecast_from_history(branch_id: str, days: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    now = datetime.now(timezone.utc)
     history = historical_daily_revenue(branch_id, 180)
 
     def fallback_forecast(reason: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         baseline = 4_200_000.0
+        # Shop time (UTC+7), like the Prophet branch: forecast_revenue reads stored rows from today (VN)
+        # onwards, so UTC dates would leave it one row short between 00:00 and 07:00 and retrain every call.
+        today_vn = datetime.now(timezone(timedelta(hours=7))).date()
         points = []
         for idx in range(days):
             predicted = baseline * (1 + (0.015 * ((idx % 7) - 3)))
             points.append(
                 {
-                    "date": (now + timedelta(days=idx)).date().isoformat(),
+                    "date": (today_vn + timedelta(days=idx)).isoformat(),
                     "predictedRevenue": int(max(0.0, predicted)),
                     "confidenceLow": int(max(0.0, predicted * 0.86)),
                     "confidenceHigh": int(max(0.0, predicted * 1.14)),
@@ -2272,7 +2274,9 @@ def rebuild_revenue_forecast_internal(payload: ForecastRebuildPayload) -> dict[s
                                 item["confidenceHigh"],
                                 item["confidence"],
                                 AI_ACTIVE_MODEL_VERSION,
-                                decimal_from_any(forecast_meta.get("mapeProxy"), 12.5),
+                                # build_revenue_forecast_from_history reports "mape"; None when there was too
+                                # little history to measure it (the old "mapeProxy" key never existed).
+                                forecast_meta.get("mape"),
                             ),
                         )
                         persisted += 1
@@ -2323,16 +2327,37 @@ def forecast_revenue(request: Request, branchId: str, days: int = 7, granularity
     now = datetime.now(timezone.utc)
     if REPORT_DATABASE_URL:
         try:
+            # Only forecasts from today (shop time) onwards. Without this filter the oldest stored rows came
+            # back, so a forecast made a week ago kept showing past dates.
+            today_vn = datetime.now(timezone(timedelta(hours=7))).date().isoformat()
             rows = execute_sql(
                 """
-                SELECT "forecastDate", "predictedRevenue", "confidenceLow", "confidenceHigh", confidence
+                SELECT "forecastDate", "predictedRevenue", "confidenceLow", "confidenceHigh", confidence, mape
                 FROM sales_forecast
-                WHERE "branchId" = %s AND granularity = %s
+                WHERE "branchId" = %s AND granularity = %s AND "forecastDate" >= %s::date
                 ORDER BY "forecastDate" ASC
                 LIMIT %s
                 """,
-                [branchId, granularity, days],
+                [branchId, granularity, today_vn, days],
             )
+            if len(rows) < days and granularity == "daily":
+                # Stored forecast is stale or missing (the nightly job only runs while the service is up
+                # at 02:00): train now, store it, and answer with the fresh forecast.
+                rebuilt = rebuild_revenue_forecast_internal(
+                    ForecastRebuildPayload(branchId=branchId, days=days, granularity=granularity)
+                )
+                track_response_source("/api/ai/forecast/revenue", f"rebuild-{rebuilt['source']}")
+                return {
+                    "branchId": branchId,
+                    "generatedAt": now.isoformat(),
+                    "granularity": granularity,
+                    "forecasts": rebuilt["items"],
+                    "modelVersion": AI_ACTIVE_MODEL_VERSION,
+                    "mape": rebuilt["meta"].get("mape"),
+                    "source": rebuilt["source"],
+                    "available": True,
+                    "meta": rebuilt["meta"],
+                }
             if rows:
                 track_response_source("/api/ai/forecast/revenue", "db")
                 forecasts = [
@@ -2351,7 +2376,7 @@ def forecast_revenue(request: Request, branchId: str, days: int = 7, granularity
                     "granularity": granularity,
                     "forecasts": forecasts,
                     "modelVersion": AI_ACTIVE_MODEL_VERSION,
-                    "mape": 12.5,
+                    "mape": decimal_from_any(rows[0].get("mape"), 0.0) if rows[0].get("mape") is not None else None,
                     "source": "db",
                     "available": True,
                 }
@@ -2367,7 +2392,7 @@ def forecast_revenue(request: Request, branchId: str, days: int = 7, granularity
         "granularity": granularity,
         "forecasts": forecasts,
         "modelVersion": AI_ACTIVE_MODEL_VERSION,
-        "mape": decimal_from_any(forecast_meta.get("mapeProxy"), 12.5),
+        "mape": forecast_meta.get("mape"),
         "source": str(forecast_meta.get("source") or "fallback"),
         "available": True,
         "meta": forecast_meta,

@@ -20,7 +20,7 @@ import Input from '@/components/ui/Input'
 import api from '@/utils/api'
 import { RoutePageSkeleton } from '@/components/ui/PageSkeleton'
 import { useI18n } from '@/utils/i18n'
-import { phuongThucThanhToan, trangThaiThanhToan, vaiTroNhanVien } from '@/utils/display'
+import { phuongThucThanhToan, trangThaiThanhToan } from '@/utils/display'
 import { useBranchScopeStore } from '@/stores/branchScopeStore'
 import { useAuthStore } from '@/stores/authStore'
 import { useBranchName } from '@/hooks/useBranchName'
@@ -126,16 +126,6 @@ interface AiInsightState {
   anomalies: Array<{ id: string; severity: string; description: string; isResolved: boolean }>
   forecastSource?: string
   fallbackReason?: string
-}
-
-interface ReportChatResponse {
-  answer: string
-  sql?: string | null
-  executionTimeMs: number
-  intent: string
-  isSuccessful: boolean
-  rowCount: number
-  sampleRows?: Array<Record<string, unknown>>
 }
 
 interface QualityCheckItem {
@@ -281,9 +271,6 @@ export default function Reports() {
   })
   const [rebuildingForecast, setRebuildingForecast] = useState(false)
   const [testingAnomaly, setTestingAnomaly] = useState(false)
-  const [reportChatQuestion, setReportChatQuestion] = useState('')
-  const [reportChatLoading, setReportChatLoading] = useState(false)
-  const [reportChatResult, setReportChatResult] = useState<ReportChatResponse | null>(null)
   const [qualitySummary, setQualitySummary] = useState<QualitySummaryResponse | null>(null)
   const [fallbackTrendPoints, setFallbackTrendPoints] = useState<FallbackTrendPoint[]>([])
   const [fallbackTrendSummary, setFallbackTrendSummary] = useState<FallbackTrendSummaryItem[]>([])
@@ -298,7 +285,6 @@ export default function Reports() {
   const effectiveAiBranchId = selectedBranchId || currentUserBranchId || 'branch-e2e'
   const selectedBranchName = useBranchName(selectedBranchId)
   const aiBranchName = useBranchName(effectiveAiBranchId)
-  const currentUserRole = String(useAuthStore((state) => state.user?.role || '')).toUpperCase()
 
   const requestAiWithRetry = async (path: string, params: Record<string, any>) => {
     try {
@@ -674,28 +660,6 @@ export default function Reports() {
       toast.error(error?.response?.data?.message || 'Tạo anomaly test thất bại')
     } finally {
       setTestingAnomaly(false)
-    }
-  }
-
-  const handleReportChatSubmit = async () => {
-    const question = reportChatQuestion.trim()
-    if (!question) {
-      toast.error('Vui lòng nhập câu hỏi báo cáo')
-      return
-    }
-    setReportChatLoading(true)
-    try {
-      const { data } = await api.post('/ai/report-chat', {
-        branchId: effectiveAiBranchId,
-        userId: String(useAuthStore.getState().user?.id || ''),
-        role: currentUserRole || 'MANAGER',
-        question,
-      })
-      setReportChatResult((data || null) as ReportChatResponse | null)
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || 'Không truy vấn được Report Chat')
-    } finally {
-      setReportChatLoading(false)
     }
   }
 
@@ -1190,39 +1154,22 @@ export default function Reports() {
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title="Top 10 món bán chạy">
-          <div className="space-y-2">
-            {topItems.length === 0 && <p className="text-sm text-gray-500">Chưa có dữ liệu</p>}
-            {topItems.map((item, index) => (
-              <div key={item.menuItemId} className="flex items-center justify-between rounded-xl border border-amber-100 bg-white/85 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900/60">
-                <div>
-                  <p className="font-medium text-slate-900 dark:text-slate-100">
-                    #{index + 1} {item.menuItemName}
-                  </p>
-                  <p className="text-xs text-slate-500">{item.quantity} món · {item.orderCount} đơn</p>
-                </div>
-                <p className="font-semibold text-slate-900 dark:text-slate-100">{formatMoney(item.revenue)}</p>
+      <Card title="Top 10 món bán chạy">
+        <div className="space-y-2">
+          {topItems.length === 0 && <p className="text-sm text-gray-500">Chưa có dữ liệu</p>}
+          {topItems.map((item, index) => (
+            <div key={item.menuItemId} className="flex items-center justify-between rounded-xl border border-amber-100 bg-white/85 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900/60">
+              <div>
+                <p className="font-medium text-slate-900 dark:text-slate-100">
+                  #{index + 1} {item.menuItemName}
+                </p>
+                <p className="text-xs text-slate-500">{item.quantity} món · {item.orderCount} đơn</p>
               </div>
-            ))}
-          </div>
-        </Card>
-
-        <Card title="Hiệu suất nhân viên">
-          <div className="space-y-2">
-            {staffItems.length === 0 && <p className="text-sm text-gray-500">Chưa có dữ liệu</p>}
-            {staffItems.map((item) => (
-              <div key={item.staffId} className="flex items-center justify-between rounded-xl border border-amber-100 bg-white/85 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900/60">
-                <div>
-                  <p className="font-medium text-slate-900 dark:text-slate-100">{item.staffName}</p>
-                  <p className="text-xs text-slate-500">{vaiTroNhanVien(item.role) || 'Chưa phân vai trò'} · {item.orderCount} đơn</p>
-                </div>
-                <p className="font-semibold text-slate-900 dark:text-slate-100">{formatMoney(item.revenue)}</p>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </div>
+              <p className="font-semibold text-slate-900 dark:text-slate-100">{formatMoney(item.revenue)}</p>
+            </div>
+          ))}
+        </div>
+      </Card>
 
       <Card title="Tồn kho hiện tại" subtitle={`Cập nhật: ${dashboard?.updatedAt ? new Date(dashboard.updatedAt).toLocaleString('vi-VN') : '-'}`}>
         <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1334,39 +1281,6 @@ export default function Reports() {
             </div>
           </div>
         )}
-      </Card>
-
-      <Card title="Report Chat (AI)" subtitle="Hỏi đáp dữ liệu báo cáo bằng ngôn ngữ tự nhiên">
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <Input
-              value={reportChatQuestion}
-              onChange={(e) => setReportChatQuestion(e.target.value)}
-              className="min-w-[260px] flex-1"
-              placeholder="Ví dụ: Doanh thu hôm nay là bao nhiêu?"
-            />
-            <Button onClick={() => void handleReportChatSubmit()} loading={reportChatLoading}>
-              Gửi câu hỏi
-            </Button>
-          </div>
-          <p className="text-xs text-slate-500">
-            Branch scope: <span className="font-medium text-slate-700">{effectiveAiBranchId}</span>
-          </p>
-          {!reportChatResult && <p className="text-sm text-slate-500">Chưa có kết quả truy vấn.</p>}
-          {reportChatResult && (
-            <div className="space-y-2 rounded-xl border border-amber-100 bg-white/90 p-3 text-sm">
-              <p><span className="font-semibold">Intent:</span> {reportChatResult.intent}</p>
-              <p><span className="font-semibold">Thời gian xử lý:</span> {reportChatResult.executionTimeMs} ms</p>
-              <p><span className="font-semibold">Số dòng dữ liệu:</span> {reportChatResult.rowCount}</p>
-              <p><span className="font-semibold">Trả lời:</span> {reportChatResult.answer}</p>
-              {reportChatResult.sql && (
-                <p className="rounded bg-slate-100 px-2 py-1 text-xs text-slate-700">
-                  <span className="font-semibold">SQL (ADMIN):</span> {reportChatResult.sql}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
       </Card>
 
       <Card title="Xuất báo cáo">
