@@ -1,150 +1,133 @@
 ---
-description: Sửa các lỗi đã tìm thấy khi rà soát hệ thống Coffee Shop, theo từng đợt, có kiểm chứng trước và sau khi sửa
-argument-hint: "[đợt hoặc mã lỗi, vd: dot-1 | dot-2 | L3 | L4,L5 | tat-ca]"
+description: Sửa lỗi hệ thống Coffee Shop theo hiện trạng 2026-11-28 (dọn PR đang treo, các mục còn mở S5–S14, hoặc lỗi bạn mô tả), quy trình tái hiện → sửa → kiểm chứng → PR
+argument-hint: "[mô tả lỗi | pr | S14 | S12,S13 | dot-2 | dot-3 | ra-soat | tat-ca]"
 ---
 
-# Sửa lỗi hệ thống Coffee Shop
+# Sửa lỗi hệ thống — Coffee Shop
 
-> **Trạng thái (2026-11-07):** Đợt 1–6 cùng L22, L23 đã xong và nằm trong **PR #2** (CI 32/32 xanh). Việc còn tồn đọng nằm ở `/sua-loi-con-lai`. Chỉ chạy lại lệnh này để kiểm tra một lỗi cũ có tái xuất hiện không.
+Phạm vi lần này: **$ARGUMENTS**
 
-Phạm vi lần này: **$ARGUMENTS**. Nếu để trống, chỉ làm **Đợt 1**. `tat-ca` nghĩa là làm lần lượt từ Đợt 1 đến Đợt 6, **dừng lại báo cáo sau mỗi đợt** rồi mới làm đợt tiếp theo.
+- **Để trống:** làm **Bước 0** (PR đang treo), báo cáo, rồi hỏi tôi làm gì tiếp, kèm gợi ý.
+- `pr`: chỉ làm Bước 0.
+- **Mô tả lỗi** (vd: "khách quét QR bị trắng trang"): sửa đúng lỗi đó theo *Quy trình cho mỗi lỗi*.
+- **Mã việc** (`S14`, `S12,S13`) hoặc `dot-2`, `dot-3`: làm các mục tương ứng bên dưới.
+- `ra-soat`: rà toàn hệ thống theo `.claude/commands/ra-soat-he-thong.md`, **chỉ báo cáo, chưa sửa**. Thêm lỗi tìm được vào mục *Danh sách lỗi còn mở* của file này với mã tiếp theo (S15, S16…), rồi hỏi tôi làm mục nào.
+- `tat-ca`: Bước 0 → Đợt 2 → Đợt 3. **Dừng báo cáo sau mỗi mục.**
+- **Việc trước khi lên VPS** (R2, R3, R4, S8): **không làm**. Chỉ làm khi tôi gọi `/sua-loi-con-lai dot-d`.
 
-Danh sách lỗi dưới đây có từ lần rà soát ngày 2026-11-06 (`/ra-soat-he-thong`). Code có thể đã đổi từ đó, nên **trước khi sửa mỗi lỗi, hãy kiểm chứng lại là lỗi vẫn còn**. Lỗi nào đã hết thì ghi "đã hết" và bỏ qua.
+## Hiện trạng (đo ngày 2026-11-28)
+
+- `main` ở `980c902` (PR #32: checkstyle, S3). Luôn `git fetch origin main:main` trước khi tách nhánh mới.
+- `fix/report-chat-answer`: **đã xong (PR #28)**.
+- PR đang mở (kiểm tra 2026-11-28):
+  - **#19** (user-service rò rỉ kết nối database làm đăng nhập bị treo): đã cập nhật từ `main` sau #31, merge sạch, lỗi vẫn còn trên `main` (chưa có `spring.jpa.open-in-view=false`). Frontend không còn mở `/hr/events`, nhưng ai có token nhân viên mở khoảng 10 luồng là làm treo đăng nhập.
+  - **#26** (dịch chữ tiếng Anh trên trang Hóa đơn, Báo cáo, Cài đặt): merge sạch, gộp với `main` không tăng lỗi `tsc`. Đã cập nhật từ `main` sau #31 (lần đỏ trước là do tải Maven thất bại và lỗ hổng `libzstd1`, không do code).
+- Frontend: `tsc --noEmit` trên `main` có **12 lỗi cũ**; sửa xong không được làm tăng.
+- 13 container đều `healthy`. Chạy trên máy Windows của tôi bằng `docker compose`, link công khai qua Cloudflare quick tunnel. **Chưa lên VPS.**
+- Phiên bản: Node 22 (6 service NestJS 11, frontend React 18 / Vite 7 / react-router 7), Spring Boot 3.5.16 / Java 17 (user-, table-service), FastAPI (ai-service), Prisma 5.22, Postgres 15.
+
+Đo lại trước khi làm. Mục nào đã hết thì ghi "đã hết" và bỏ qua.
 
 ## Quy tắc bắt buộc
 
-1. **Kiểm chứng trước, sửa sau, kiểm chứng lại.** Mỗi lỗi có mục *Kiểm chứng*: chạy nó trước khi sửa (phải thấy lỗi) và sau khi sửa (phải thấy đã hết). Báo kết quả cả hai lần.
-2. **Không phá dữ liệu thật.** Muốn thử ghi dữ liệu thì dùng mã giả không tồn tại (vd. `khong-ton-tai-zzz`). Nếu buộc phải tạo dữ liệu thử thì đặt tiền tố `TEST` và **xóa sạch** sau khi thử. Không chuyển trạng thái đơn hay thanh toán thật.
-3. **Trước Đợt 3** (động vào seed hoặc migration), phải **sao lưu tất cả database** bằng `pg_dump` vào thư mục scratchpad và báo đường dẫn file sao lưu.
-4. Không đọc hay in giá trị bí mật trong `.env`. Mọi việc đổi khóa hoặc mật khẩu (L11) **phải hỏi trước**, vì đổi JWT secret sẽ đăng xuất mọi người.
-5. Nạp skill tương ứng **trước khi** sửa: gateway và service NestJS → `nestjs-expert`; Prisma → `prisma-expert`; user/table-service → `java-pro`; ai-service → `fastapi-pro`; frontend → `react-best-practices`; Docker → `docker-expert`; phân quyền, bảo mật → `api-security-best-practices`; SePay và gọi giữa các service → `api-integration-specialist`.
-6. Sửa gọn, đúng chỗ, không tái cấu trúc lan sang phần khác. Code mới viết theo đúng phong cách code xung quanh.
-7. **Không commit, không push** trừ khi tôi yêu cầu.
-8. Sau mỗi đợt: build lại **chỉ các service bị sửa**, kiểm tra chúng khỏe (`docker compose ps`), rồi chạy lại toàn bộ mục *Kiểm chứng* của đợt đó.
+1. **Tái hiện trước → sửa → kiểm chứng lại**, báo cả kết quả trước và sau. Không tái hiện được thì nói rõ, đừng sửa mò.
+2. **Logic có sửa thì phải có test chặn lỗi quay lại.** Thử cố ý làm hỏng logic vừa sửa (trên bản sao) để chắc test báo đỏ, rồi khôi phục.
+3. **Không phá dữ liệu thật.**
+   - Dữ liệu thử dùng tiền tố `TEST`, xóa sạch sau khi thử.
+   - Trước khi động vào database: `pg_dumpall | gzip` vào scratchpad, báo đường dẫn.
+   - Phép thử ghi nhiều hoặc khó dọn thì chạy trên bộ hệ thống tách riêng `-p coffe-e2e`.
+4. **Không đọc/in giá trị bí mật** (`.env`, khóa, mật khẩu, token). Ghi khóa vào `.env` thì soạn lệnh để **tôi tự chạy**, rồi kiểm chứng bằng mã băm.
+5. **Nâng major** (NestJS, Prisma, React, Vite, Spring Boot, Postgres, Jest): nêu lý do, rủi ro, công sức rồi **hỏi**. Minor/patch thì tự làm.
+6. **Không commit, không push, không merge khi tôi chưa đồng ý.** Hỏi bằng câu hỏi lựa chọn. Mỗi việc một **nhánh mới tách từ `main` mới nhất**; không commit thẳng lên `main`. Merge PR là việc của tôi.
+7. Nạp skill phù hợp **trước khi** sửa: gateway / NestJS → `nestjs-expert`; Prisma → `prisma-expert`; user-, table-service → `java-pro`; ai-service → `fastapi-pro`; frontend → `react-best-practices`; Docker → `docker-expert`; phân quyền, bảo mật → `api-security-best-practices`; SePay, gọi giữa các service → `api-integration-specialist`.
+8. Sửa gọn, đúng chỗ, theo phong cách code xung quanh. Gặp lỗi khác ngoài phạm vi thì **ghi vào danh sách**, không sửa lan man. Riêng lỗi bảo mật nghiêm trọng thì báo ngay.
+9. Chữ hiển thị cho người dùng (giao diện, câu trả lời chatbot, thông báo lỗi) viết **tiếng Việt có dấu**.
 
-## Lưu ý môi trường (đã gặp, đừng vấp lại)
+## Quy trình cho mỗi lỗi
 
-- Luôn chạy `docker compose` **từ thư mục gốc repo** (`C:\Users\Thao\coffe-shop`). Trong `apps/backend/api-gateway` có một `docker-compose.yml` khác, chạy ở đó sẽ báo `no such service`.
-- Build lại một service: `docker compose up -d --build --no-deps <service>`. user-service và table-service (Java, Gradle) build lâu, nên chạy nền. Trong lúc service khởi động lại, đăng nhập sẽ lỗi; đó **không phải** do code.
-- Frontend: kiểm tra kiểu bằng `npx tsc --noEmit -p apps/frontend/tsconfig.json`. Hiện có sẵn **35 lỗi cũ**; sửa xong **không được làm tăng** con số này (trừ khi đang ở L20).
-- Shell là Windows (Git Bash và PowerShell 5.1). Gateway ở `http://localhost:8088`. Mã chi nhánh: Trung Tâm `5771ec7d-56ec-4c1b-aa94-ea30a14e0528`, Riverside `104aeb39-4582-4b88-bbce-6fc17ee3b414`.
-- payment-service gọi thẳng order-service bên trong mạng Docker kèm header `x-actor-role: ADMIN` (`payment.service.ts`, khoảng dòng 910). Lời gọi nội bộ này không đi qua gateway; sửa gateway **không được** làm hỏng nó.
+Làm đúng theo `.claude/commands/sua-loi-du-an.md`, mục *Quy trình cho mỗi lỗi* (tái hiện → nguyên nhân gốc → sửa + test → test trong container → build lại riêng service đó → Trivy 0 lỗi → chạy lại luồng chính → hỏi commit/push → mở sẵn trang tạo PR với mô tả tiếng Việt). Đọc luôn mục *Lưu ý môi trường* ở file đó trước khi build (ổ C gần đầy, RAM thấp, lockfile npm 10.9, file `.sh` phải LF, bẫy trong gateway…).
 
----
+### Lưu ý mới sau PR #16 → #27 (chưa có trong `sua-loi-du-an.md`)
 
-## Đợt 1: Nghiêm trọng, đang lộ ra internet (L1, L2, L9)
-
-### L2: Gateway để lọt header `x-actor-*` giả
-- **Vị trí:** `apps/backend/api-gateway/src/proxy/proxy.controller.ts`, hàm `attachActorContextHeaders` (khoảng dòng 561). Hàm này chỉ ghi đè header khi có token nhân viên hợp lệ. Request không token hoặc dùng token `CUSTOMER` thì header do client tự gửi được chuyển thẳng xuống service.
-- **Sửa:** ở đầu luồng xử lý request (trước `authorizeRequest`), **luôn xóa** mọi header `x-actor-*` cùng các bí danh mà service đang đọc: `x-user-role`, `x-user-id`, `x-branch-id`. Sau đó mới gắn header thật lấy từ token.
-- **Kiểm chứng:**
-  ```
-  curl -s -o /dev/null -w '%{http_code}\n' -H 'x-actor-role: ADMIN' http://localhost:8088/api/orders/branches/104aeb39-4582-4b88-bbce-6fc17ee3b414/orders
-  ```
-  Trước khi sửa: `200`. Sau khi sửa: **phải là 401 hoặc 403**.
-
-### L1: Ghi menu chi nhánh không cần đăng nhập
-- **Vị trí:** `POST|PUT|DELETE /api/orders/branches/:branchId/menu/items/:itemId` (`order.controller.ts`, dẫn tới `activateBranchMenuItem`, `updateBranchMenuItem`, `removeBranchMenuItem`). Hàm `assertManagerCanManageBranch` (`order.service.ts`, khoảng dòng 2665) chỉ chặn khi vai trò là `MANAGER`, nên vai trò rỗng đi qua. Gateway cũng không có quy tắc nào cho đường dẫn này.
-- **Sửa (hai lớp):**
-  1. Gateway: thêm quy tắc bắt `ADMIN` hoặc `MANAGER` cho `^/api/orders/branches/[^/]+/menu/items(/|$)` khi method khác `GET`.
-  2. order-service: ở 3 endpoint trên, gọi `assertRoleAllowed(actorRole, ['ADMIN','MANAGER'])` trước khi gọi service. Giữ nguyên `assertManagerCanManageBranch` cho phần kiểm tra chi nhánh.
-- **Kiểm chứng:** với mã món giả, cả 3 method **không header** và **header giả ADMIN** trước khi sửa đều trả `404`; sau khi sửa **phải là 401 hoặc 403**:
-  ```
-  for m in POST PUT DELETE; do curl -s -o /dev/null -w "$m %{http_code}\n" -X $m -H 'Content-Type: application/json' -d '{}' http://localhost:8088/api/orders/branches/104aeb39-4582-4b88-bbce-6fc17ee3b414/menu/items/khong-ton-tai-zzz; done
-  ```
-  Lời gọi nội bộ thẳng tới `http://order-service:3001` kèm `x-actor-role: ADMIN` (chạy từ trong container `api-gateway`) với mã giả **vẫn phải trả 404**, chứng tỏ không làm hỏng luồng nội bộ.
-
-### L9: Khách sửa được món trong đơn của người khác
-- **Vị trí:** `PATCH /api/orders/:id/customer-items` (`order.controller.ts`, khoảng dòng 568) không kiểm tra người gọi có phải chủ đơn không.
-- **Sửa:** đọc luồng frontend trước (`CustomerMenu.tsx`, tìm `customer-items`) để biết khách đang gửi những gì. Đề xuất cách ràng buộc tối thiểu không cần đổi giao diện, ví dụ bắt buộc `tableId` trong body khớp với `tableId` của đơn và đơn còn ở trạng thái cho phép sửa. **Nêu đề xuất và hỏi tôi** nếu cách sửa cần đổi luồng ở frontend.
-- **Kiểm chứng:** gọi với mã đơn thật nhưng sai `tableId` thì phải bị từ chối. Chỉ thử bằng request chắc chắn bị từ chối, không sửa đơn thật.
+- **Build Java:** `build.gradle` của user-, table-service đã đặt mirror Maven Central của Google (`maven-central.storage-download.googleapis.com`) lên đầu. Vẫn lỗi TLS thì thử lại; đừng gỡ mirror.
+- **Menu khách bắt buộc quét QR bàn:** `MENU_QR_ALLOW_BRANCH_ONLY_TEST=false`. Muốn thử menu khách thì dùng `tableId` (UUID) của một bàn thật thuộc đúng chi nhánh. `/api/tables/1` **không còn** tìm bàn theo số; QR bàn chi nhánh A không mở được menu chi nhánh B.
+- **Bàn:** số bàn chỉ duy nhất **trong một chi nhánh** (ràng buộc `(branch_id, number)`); tạo hoặc sửa bàn bắt buộc có chi nhánh. Trùng số trong cùng chi nhánh trả `409`.
+- **ai-service:**
+  - `createdAt` lưu theo UTC không kèm múi giờ. Truy vấn theo giờ, ngày, thứ trong tuần phải đổi sang `Asia/Ho_Chi_Minh` trước (xem `tests/test_shop_timezone.py`).
+  - Gemini có lúc chậm 15–22 giây. Gemini lỗi hay hết giờ **không** được coi là truy vấn lỗi: trả lời từ dữ liệu đã có. Câu hỏi quen thuộc (bán chạy, bán chậm…) trả lời bằng luật, không cần Gemini (xem `tests/test_report_chat_answer.py`).
+- **Dữ liệu demo:** `ops/scripts/demo-orders` sinh khoảng 6 tháng đơn với mã có tiền tố `demo_`; gỡ bằng `bash run.sh remove`. Khi so doanh thu hay đếm đơn để kiểm chứng, **tách riêng** đơn `demo_` khỏi đơn thật.
+- **Giao diện:** frontend đã đổi sang theme espresso & bronze (PR #22). Nút, màu, khung trang mới phải dùng lại class và biến có sẵn, không thêm màu riêng.
+- **Image Scan đỏ trên PR không đụng tới service đó:** thường là image nền vừa có lỗ hổng mới. Build lại `docker build --pull`, quét bằng Trivy 0.70.0 cùng tham số CI để biết gói nào. Gói hệ điều hành có bản vá Debian thì thêm vào dòng `--only-upgrade` của Dockerfile (như `zlib1g`, `libzstd1` ở PR #31); sửa trong **PR riêng**, merge trước, rồi cập nhật các PR khác từ `main`.
+- **`python` trên máy là trình khởi chạy Python mới:** `python - <file>` với file có dòng `#!/usr/bin/env bash` đã **chạy luôn file đó** thay vì đọc script từ stdin. Sửa file bằng công cụ sửa file; script chạy trên bản sao phải **chỉ chép kết quả về khi mọi bước qua** (đã có lần chép đè `package.json` rỗng).
+- **`git` trong Git Bash với `MSYS_NO_PATHCONV=1`** không hiểu đường dẫn `/c/...`: truyền `$(cygpath -w ...)` cho `git -C`.
 
 ---
 
-## Đợt 2: Thanh toán (L3, L10, L17, L18)
+## Bước 0 — Dọn PR và nhánh đang treo
 
-### L3: Khách tự chọn số tiền thanh toán (nghiêm trọng)
-- **Vị trí:** `payment-service/src/modules/payment/payment.service.ts`, hàm `create` (khoảng dòng 1699) lấy `amount` từ client. Với thanh toán SEPAY đang chờ, gửi lại sẽ **ghi đè** số tiền. Phía order-service, `confirmOrderPayment` (`order.service.ts`, khoảng dòng 2985) cũng không đối chiếu.
-- **Sửa:** khi tạo hoặc tạo lại thanh toán, payment-service gọi order-service (`GET http://order-service:3001/api/orders/:id`) để lấy `totalAmount` thật và dùng con số đó. `amount` client gửi lên chỉ để đối chiếu: lệch thì ghi log cảnh báo. Không gọi được order-service thì **từ chối** tạo thanh toán, không được lùi về dùng số tiền của client. Kiểm tra cả đơn đã thanh toán hoặc đã hủy.
-- **Kiểm chứng:** tạo một đơn thử có tiền tố TEST rồi tạo thanh toán với `amount: 1000`. Số tiền lưu và số tiền trong QR phải bằng tổng tiền thật của đơn. Xóa đơn và thanh toán thử sau khi xong.
+Làm theo thứ tự, mỗi mục báo kết quả rồi hỏi tôi:
 
-### L10: Endpoint verify công khai tin phản hồi không xác thực
-- **Vị trí:** `verifyWithProviderApi` (khoảng dòng 704) cùng `resolveProviderStatusFromPayload`. `POST /api/v1/payments/:paymentId/verify` công khai, gọi `pgapi.sepay.vn` không kèm xác thực, rồi coi `success: true` hoặc `SUCCESS` là PAID, với `transactionFound` mặc định là đúng.
-- **Sửa:** chỉ cho chuyển sang PAID bằng **webhook đã xác thực**. Endpoint verify chỉ được phép đánh dấu EXPIRED hoặc trả trạng thái hiện tại; hoặc bỏ phần gọi API SePay nếu không cấu hình được API chính thức có xác thực. Giữ nguyên hành vi frontend đang dựa vào (nút "Kiểm tra giao dịch").
-
-### L17: So sánh API key không chống timing attack
-- **Vị trí:** `verifySepayWebhookAuth`, `isApiKeyMatch` (khoảng dòng 397) dùng `===`. **Sửa:** dùng hàm `safeCompare` đã có sẵn trong file.
-- **Kiểm chứng:** gọi webhook với nội dung không khớp đơn nào: không key → `400`; có key đúng → `200` với `"reason":"payment-not-found"`.
-
-### L18: Frontend gọi endpoint không tồn tại
-- **Vị trí:** `apps/frontend/src/pages/CustomerMenu.tsx` (khoảng dòng 2540) gọi `api.post('/payments/online/init')` rồi lùi về `/v1/payments` khi lỗi. **Sửa:** gọi thẳng `/v1/payments`.
+1. **PR #19** (rò rỉ kết nối user-service → đăng nhập treo): ưu tiên cao nhất.
+   - Xem trạng thái CI và còn merge sạch vào `main` không (PR mở từ trước #20 → #27). Xung đột thì rebase lên `main` mới trên nhánh của PR, chạy lại test, hỏi trước khi force-push.
+   - Kiểm chứng: đăng nhập nhiều lần liên tiếp (tài khoản thử hoặc email không tồn tại, nhớ giới hạn 5 lần sai / 15 phút) mà số kết nối của `userdb` trong `pg_stat_activity` không tăng mãi.
+2. **PR #26** (dịch chữ tiếng Anh): kiểm tra CI, xung đột với theme mới (#22); xem nhanh các trang Hóa đơn, Báo cáo, Cài đặt không còn chữ tiếng Anh.
+3. ~~Nhánh `fix/report-chat-answer`~~: **đã xong (PR #28)**.
+4. Sau khi tôi merge: `git checkout main && git pull`, build lại service liên quan từ `main`, xác nhận CI trên `main` xanh. Xóa nhánh local đã merge (liệt kê, hỏi trước).
 
 ---
 
-## Đợt 3: Dữ liệu bị ghi đè mỗi lần khởi động (L4, L5, L6). Sao lưu trước!
+## Danh sách lỗi còn mở
 
-### L4: Seed order-service ghi đè menu
-- **Vị trí:** `apps/backend/order-service/prisma/seed.js` (bản thật sự chạy, khoảng dòng 219, cùng `seed.ts` tương ứng). Với món đã có, seed gọi `menuItem.update({...item, available: true, image, customizations})`, nên giá, trạng thái ngừng bán và ảnh do quản lý sửa đều bị đặt lại. Seed chạy ở mỗi lần khởi động (`docker-compose.yml`, khoảng dòng 158).
-- **Sửa:** seed chỉ **tạo món chưa có**; món đã tồn tại thì bỏ qua. Áp dụng tương tự cho danh mục (khoảng dòng 187), mã khuyến mãi và công thức (`upsert` → chỉ tạo). Sửa cả `seed.ts` lẫn `seed.js` để hai file khớp nhau.
-- **Kiểm chứng:** ghi lại giá và `available` của một món, đổi tạm (rồi khôi phục) **chỉ trên dữ liệu đã sao lưu**, hoặc thử trên một món TEST. Khởi động lại order-service, giá trị phải giữ nguyên.
+Bằng chứng gốc của từng mục nằm ở `.claude/commands/sua-loi-con-lai.md`. Dưới đây là kết quả đo lại ngày 2026-11-28.
 
-### L5: Seed inventory tự nạp lại tồn kho
-- **Vị trí:** `apps/backend/inventory-service/prisma/seed.js` (khoảng dòng 56-70): `nextStock = max(current, seed)`, kèm tạo `stockMovement` và đặt lại `importPrice`, `minStock`, `isActive`.
-- **Sửa:** nguyên liệu đã tồn tại thì không động vào. Kiểm chứng tương tự L4: tồn kho trước và sau khi khởi động lại phải bằng nhau, và không sinh thêm phiếu `seed-script` mới.
+### Đợt 1 — Đã xong (2026-11-28)
 
-### L6: `prisma db push --accept-data-loss` khi khởi động, không có migration
-- **Vị trí:** `docker-compose.yml` các dòng khoảng 158 (order), 191 (chat), 222 (inventory); payment và report dùng `db push` không có cờ đó. Không service nào có `prisma/migrations`.
-- **Sửa:** với từng service Prisma, tạo migration nền từ schema hiện tại (`prisma migrate diff --from-empty --to-schema-datamodel ... --script` vào `prisma/migrations/0_init/migration.sql`), đánh dấu đã áp dụng trên DB đang có (`prisma migrate resolve --applied 0_init`), rồi đổi lệnh khởi động thành `npx prisma migrate deploy`. **Trình bày kế hoạch và hỏi trước** khi đổi lệnh khởi động.
-- **Kiểm chứng:** `prisma migrate status` báo "up to date"; khởi động lại không mất dữ liệu (so số dòng các bảng chính trước và sau).
+- **S3. Checkstyle:** **đã xong (PR #32).** 55 vi phạm → 0 (49 `if` thêm `{}`, 6 import thừa); bytecode 149 class giống hệt trước/sau; CI có bước *Checkstyle* (`checkstyleMain checkstyleTest`).
+- **S7. Gói dev ngừng hỗ trợ:** **đã xong phần `supertest`** (nhánh `chore/dev-deps-supertest`, chờ merge). `supertest` không được import ở đâu nên đã **gỡ** `supertest` và `@types/supertest` khỏi 6 service thay vì nâng. `rimraf@3` còn lại vì đi theo `eslint` 8 → chuyển sang **S12**.
+- **S10. Bàn 99 không có chi nhánh:** **đã xong** (xóa trực tiếp trong `tabledb`, sao lưu `pg_dumpall` trước). Đơn `COMPLETED` không đổi (16.261 đơn); 5 đơn đã hủy của bàn 99 vẫn giữ.
 
----
+### Đợt 3 — Phát hiện khi làm S7 (S12, S13, S14)
 
-## Đợt 4: Phân quyền và giới hạn (L7, L8, L12, L14)
+#### S12. Bộ công cụ dev cũ: `eslint` 8, `typescript-eslint` 6, `@nestjs/cli` 10
+- **Đo 2026-11-28:** cả 6 service NestJS. `npm audit` báo **10 HIGH, 5 moderate, 3 low, tất cả ở gói dev** (`@nestjs/cli`, `@typescript-eslint/*`, `glob`, `minimatch`, `picomatch`, `tmp`); `npm audit --omit=dev` = 0. `eslint` 8 đã hết hỗ trợ và kéo `rimraf@3` (`file-entry-cache` → `flat-cache`). `@nestjs/cli` 10 đang đi cùng NestJS 11. Image không chứa gói dev; bước `npm audit` trong DevSecOps dùng `|| true` nên không chặn.
+- **Việc:** **nâng major, hỏi trước.** Đề xuất: `@nestjs/cli` 11, `typescript-eslint` 8, `eslint` 9 (chuyển `.eslintrc` sang `eslint.config.mjs`). Làm thử **1 service** (api-gateway), báo diff lint, rồi mới làm 5 service còn lại. Không đổi luật lint nếu không cần.
+- **Kiểm chứng:** `npm audit` (cả dev) 0 HIGH/CRITICAL; `npm ci` hết cảnh báo `rimraf@3`, `eslint@8`; lint không sinh thay đổi code ngoài định dạng; build, test qua.
 
-### L7: Không giới hạn số lần đăng nhập sai
-- **Sửa:** ở gateway, giới hạn `POST /api/auth/login` (và các đường đăng nhập của khách, OTP, quên mật khẩu) theo **IP + email**, ví dụ 5 lần sai trong 15 phút thì trả `429`. Dùng Redis có sẵn nếu tiện. Hệ thống chạy sau Cloudflare Tunnel, nên lấy IP từ `cf-connecting-ip` khi có, nếu không thì dùng `req.ip`.
-- **Kiểm chứng:** 8 lần đăng nhập sai với **email không tồn tại** (`khong-ton-tai-ratelimit@example.invalid`). Trước khi sửa: toàn `401`. Sau khi sửa: từ lần thứ 6 phải là `429`. Không thử bằng tài khoản thật.
+#### S13. report-service: `exceljs` kéo gói ngừng hỗ trợ vào image
+- **Đo 2026-11-28:** `exceljs@4.4.0` → `unzipper@0.10.14` → `fstream@1.0.12` → `rimraf@2.7.1`; cả ba gói cuối đã ngừng hỗ trợ và nằm trong **phụ thuộc chạy thật**. Trivy hiện 0 lỗi.
+- **Việc:** xem `exceljs` có bản mới bỏ `unzipper` cũ không, hoặc dùng `overrides` nâng `unzipper` (kiểm tra API `exceljs` dùng có đổi không). Nếu không có cách an toàn: ghi "theo dõi", để Trivy báo khi có lỗ hổng.
+- **Kiểm chứng:** xuất báo cáo Excel từ trang Báo cáo vẫn mở được file; test report-service qua; Trivy 0.
 
-### L8: Báo cáo không khóa chi nhánh cho quản lý
-- **Vị trí:** `apps/backend/report-service/src/modules/reports/reports.controller.ts`. Mọi endpoint (revenue, top-items, inventory, staff-performance, dashboard, export, realtime/stream) dùng `query.branchId` trực tiếp; dòng khoảng 101 còn có `isAdmin ? branchId : branchId || actorBranchId`.
-- **Sửa:** viết một hàm dùng chung. Người không phải ADMIN thì **bắt buộc** dùng `req.user.branchId`; nếu truyền `branchId` khác thì trả `403`. Áp cho mọi endpoint.
+#### S14. payment-service khai báo gói npm `crypto` thừa
+- **Đo 2026-11-28:** `"crypto": "^1.0.1"` trong `dependencies` (gói giữ chỗ, đã ngừng hỗ trợ). Code `import { createHmac, timingSafeEqual } from 'crypto'` luôn dùng module có sẵn của Node.
+- **Việc:** gỡ khỏi `dependencies`, tạo lại lockfile bằng npm 10.9.
+- **Kiểm chứng:** lint, build, test qua; build lại image, `healthy`, Trivy 0; webhook SePay không key → `400`, có key đúng với nội dung không khớp → `200` `payment-not-found`.
 
-### L12: ai-service mặc định cho chạy không cần vai trò
-- **Vị trí:** `apps/backend/ai-service/app/main.py` dòng 42-43 (`AI_ENFORCE_RBAC` mặc định false, `AI_ALLOW_LEGACY_NO_AUTH` mặc định true) và `authorize_request` (khoảng dòng 263, còn nhận cả `x-user-role`).
-- **Sửa:** trước tiên tìm **mọi chỗ gọi ai-service** (frontend qua gateway, report-service, chat-service...) xem có chỗ nào gọi mà không kèm vai trò. Sau đó đặt `AI_ENFORCE_RBAC=true`, `AI_ALLOW_LEGACY_NO_AUTH=false` trong `docker-compose.yml`, và với MANAGER thì bắt buộc dùng chi nhánh của chính họ khi request không truyền `branch_id`.
+### Đợt 2 — Cần tôi quyết định (S9, S5, S6)
 
-### L14: Endpoint `/api/v1/ingredients` cũ không khóa chi nhánh
-- **Vị trí:** `apps/backend/inventory-service/src/modules/inventory/inventory.controller.ts` (khoảng dòng 34-68), chỉ có `requireInventoryRole`.
-- **Sửa:** kiểm tra frontend còn dùng các endpoint này không. Nếu còn: với MANAGER thì lọc hoặc chặn theo `req.user.branchId`, dùng lại cách của `inventory-spec.controller.ts`. Nếu không: đề xuất bỏ.
+#### S9. Bộ đếm đăng nhập sai nằm trong bộ nhớ
+- **Đo 2026-11-28:** `apps/backend/api-gateway/src/proxy/login-rate-limiter.ts` vẫn dùng `Map` trong bộ nhớ, trong khi `ops/k8s/hpa-api-gateway.yaml` tự tăng số bản gateway.
+- **Việc:** hỏi tôi có deploy bằng k8s không. Không: ghi chú trong `ops/k8s/README.md`. Có: chuyển bộ đếm sang Redis.
+- **Kiểm chứng (nếu chuyển):** 8 lần sai bằng email không tồn tại → từ lần 6 trả `429`; khởi động lại gateway bộ đếm vẫn giữ; 2 bản gateway dùng chung bộ đếm.
 
----
+#### S5. Spring Boot 4: **hạn 2027-03-01, còn khoảng 3 tháng**
+- `.trivyignore` chấp nhận CVE-2026-47884 và CVE-2026-47890 tới 2027-03-01; sau ngày đó bước quét image trong CI sẽ đỏ.
+- **Việc:** **không tự nâng.** Liệt kê thay đổi của Spring Boot 4 với 2 service (Jakarta EE 11, Jackson 3, Spring Security 7, API bị bỏ đang dùng), ước lượng công sức, rồi hỏi: nâng, hay gia hạn `.trivyignore` kèm lý do.
 
-## Đợt 5: Bí mật và chatbot (L11, L13)
-
-### L11: Khóa bí mật yếu hoặc mặc định
-- Hiện tại `INTERNAL_SERVICE_TOKEN` và các mật khẩu DB dùng giá trị mặc định yếu; `docker-compose.yml` có sẵn mặc định `dev...` cho `JWT_SECRET` và `INTERNAL_SERVICE_TOKEN`; JWT sống 24 giờ (`JWT_EXPIRATION=86400000`).
-- **Sửa (hỏi trước từng mục):** sinh `INTERNAL_SERVICE_TOKEN` ngẫu nhiên mới (kiểm tra mọi service đọc cùng một biến, gồm cả hai mặc định khác nhau `dev-internal-token` và `internal-service-token` trong order-service). Bỏ giá trị mặc định của các biến bí mật trong compose để thiếu biến thì báo lỗi ngay. Riêng đổi mật khẩu Postgres hoặc JWT secret thì chỉ đề xuất, không tự làm.
-
-### L13: Chatbot trả lời bằng chữ lỗi mã hóa
-- **Vị trí:** `apps/backend/ai-service/app/main.py`, khoảng 31 dòng (vd. 1761-1765: `"MÃ¬nh Ä‘Ã£ ghi nháº­n..."`, từ khóa `"Ä‘áº·t"`). Gateway `proxy.controller.ts` có 1 dòng.
-- **Sửa:** khôi phục từng chuỗi về tiếng Việt UTF-8 đúng (chuỗi bị đọc nhầm UTF-8 thành cp1252; giải mã ngược `s.encode('cp1252').decode('utf-8')` và kiểm tra từng chuỗi). **Không chạy** các script `fix_mojibake*.py` có sẵn trong repo mà chưa đọc kỹ.
-- **Kiểm chứng:** `grep` không còn mẫu `Ã[¡-ÿ]|Ä‘|á»|Æ°` trong 2 file đó; `python -c "import ast; ast.parse(open(...).read())"` không lỗi.
+#### S6. `postgres:15-alpine` còn lỗi Go stdlib trong `gosu`
+- **Việc:** `docker pull postgres:15-alpine`, quét lại bằng Trivy. Còn lỗi thì ghi "chưa có bản vá". Không nâng major Postgres khi chưa hỏi.
 
 ---
 
-## Đợt 6: Hạ tầng, giao diện, repo (L15, L16, L19, L20, L21)
+## Báo cáo sau mỗi mục
 
-- **L16:** gateway dùng `helmet()` (kiểm tra không chặn trang khách và socket), bỏ `X-Powered-By`.
-- **L19:** `getBranchMenu` (`order.service.ts`, khoảng dòng 338): bỏ menu dự phòng; chi nhánh chưa có món thì trả danh sách rỗng, và frontend `CustomerMenu.tsx` hiện "Chi nhánh chưa có món, vui lòng gọi nhân viên".
-- **L20:** sửa 35 lỗi TypeScript; ưu tiên `Orders.tsx` (thiếu kiểu `CustomizationGroup`, `CustomCartLine`, `StaffSelectedOptions`; trường `transactionId`, `updatedAt`). Mục tiêu: `tsc` không còn lỗi, giao diện không đổi.
-- **L15:** thêm `USER` không phải root vào các Dockerfile và `deploy.resources.limits` trong compose. **Làm từng service một**, kiểm tra quyền ghi (vd. thư mục ảnh menu upload của order-service, thư mục backup) trước khi chuyển service tiếp theo.
-- **L21:** **Commit** `apps/frontend/src/components/IngredientForecast.tsx`, vì `Reports.tsx` đang import nó; chỉ commit khi tôi đồng ý. Liệt kê để tôi duyệt rồi mới xóa các file rác chưa commit: `*.bak*`, `*_hex_output.txt`, `dump_*.ps1`, `fix_*.py`, `patch_*.py`, `simplify_*.py`, `insert_gemini_env.py`, `*_section.txt`, `payment-service/orders_seed.json`.
-
----
-
-## Báo cáo sau mỗi đợt
-
-| Mã | Lỗi | Trạng thái (đã sửa / đã hết từ trước / bỏ qua / cần quyết định) | File đã sửa | Kiểm chứng trước → sau |
+| Mã | Việc | Trạng thái (đã xong / đã hết từ trước / bỏ qua / cần quyết định / tôi phải tự làm) | File đã sửa | Kiểm chứng trước → sau |
 |---|---|---|---|---|
 
-Sau bảng: các service đã build lại và trạng thái của chúng, số lỗi `tsc` của frontend, việc tôi cần làm tay (nếu có), và **câu hỏi cho đợt tiếp theo**. Viết bằng tiếng Việt, ngắn gọn.
+Sau bảng, ghi ngắn gọn bằng tiếng Việt:
+- Service đã build lại và trạng thái của chúng.
+- Kết quả test, quét Trivy, luồng chính đã chạy lại.
+- Lệnh tôi cần tự chạy (nếu có).
+- **Câu hỏi cho bước tiếp theo.**
+
+Cuối cùng cập nhật file này: ghi "đã xong (PR #…)" cho mục đã merge, sửa mục *Hiện trạng*, thêm lỗi mới với mã tiếp theo. Đồng bộ trạng thái sang `.claude/commands/sua-loi-con-lai.md`.
