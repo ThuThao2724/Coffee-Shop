@@ -63,7 +63,19 @@ Giá trị trung bình mỗi hóa đơn là 81.622 đ. Đà Nẵng mưa nhiều 
 
 Chức năng AI phân tích thời tiết, chạy trên bộ dữ liệu này, cho kết quả: doanh thu ngày mưa ở mức khoảng 0,92 lần (TP.HCM) và 0,90 lần (Đà Nẵng) so với trung bình cùng thứ trong tuần, còn ngày khô ở mức khoảng 1,08 và 1,06 lần.
 
-## 6. Tài liệu tham khảo
+## 6. Chạy thử với người dùng thật
+
+Dữ liệu mô phỏng chỉ dùng cho báo cáo và AI. Để kiểm chứng hệ thống hoạt động với người dùng thật, tổ chức một đợt chạy thử: người tham gia quét QR tại bàn, gọi món, nhân viên pha chế và thanh toán trên hệ thống. Các đơn này là đơn thật, không có mã `demo_`.
+
+In số liệu của đợt chạy thử (chỉ tính đơn thật, không in thông tin cá nhân của khách):
+
+```bash
+bash ops/scripts/pilot-stats.sh 2026-12-05 2026-12-07   # từ ngày .. đến ngày, giờ Việt Nam
+```
+
+Kết quả gồm: số đơn (hoàn thành, hủy, đang xử lý), doanh thu, số bàn, số khách có tài khoản, số liệu theo ngày và theo chi nhánh, 5 món gọi nhiều nhất, và cơ cấu phương thức thanh toán.
+
+## 7. Tài liệu tham khảo
 
 1. Open-Meteo. *Historical Weather API*. https://open-meteo.com/en/docs/historical-weather-api
 2. Hersbach, H. et al. (2020). The ERA5 global reanalysis. *Quarterly Journal of the Royal Meteorological Society*, 146(730), 1999–2049. https://doi.org/10.1002/qj.3803
