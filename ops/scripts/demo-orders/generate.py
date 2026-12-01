@@ -1,11 +1,15 @@
 """Generate realistic demo orders and payments for revenue reports and AI analysis.
 
-Usage:  python generate.py <workdir> [--days 181] [--end YYYY-MM-DD]
+Usage:  python generate.py <workdir> [--days 181] [--end YYYY-MM-DD] [--weather weather/rain_daily.csv]
 
 Reads <workdir>/tables.csv and <workdir>/menu.csv (written by run.sh export) and writes
 orders.csv, order_items.csv and payments.csv there. Every id starts with "demo_" so the whole
 set can be removed with "run.sh remove". Times are generated in shop time (UTC+7) and stored as naive
 UTC, like the services store them. The random seed is fixed, so a run is reproducible.
+
+Rainy days are not random: they come from the real daily rainfall of each branch's city
+(weather/rain_daily.csv, written by fetch_weather.py from Open-Meteo / ERA5). See PHUONG_PHAP.md for
+which parameters come from a source and which are assumptions.
 
 Patterns (so forecasts have something to learn): morning/lunch/afternoon/evening peaks per
 branch, busier weekends, a growth trend, rainy days (fewer guests, more hot drinks), holidays,
@@ -24,15 +28,17 @@ rng = random.Random(20261118)
 TZ_OFFSET = timedelta(hours=7)
 
 # Known branches of this shop get their own rhythm; any other branch uses DEFAULT_PROFILE.
-OFFICE_PROFILE = {  # office area: strong morning rush
+OFFICE_PROFILE = {  # office area in TP HCM (1 Le Loi, Quan 1): strong morning rush
     'base': 58,
     'hours': {7: 9, 8: 12, 9: 9, 10: 5, 11: 6, 12: 8, 13: 6, 14: 4, 15: 6, 16: 6, 17: 4, 18: 4, 19: 6, 20: 6, 21: 3},
     'rain_mult': 0.9,
+    'city': 'hcm',
 }
-RIVERSIDE_PROFILE = {  # terrace by the river: slow mornings, busy afternoons and evenings
+RIVERSIDE_PROFILE = {  # terrace by the river in Da Nang (88 Tran Phu, Hai Chau): busy afternoons/evenings
     'base': 36,
     'hours': {7: 3, 8: 5, 9: 6, 10: 5, 11: 5, 12: 6, 13: 5, 14: 5, 15: 8, 16: 9, 17: 8, 18: 7, 19: 10, 20: 10, 21: 6},
-    'rain_mult': 0.84,
+    'rain_mult': 0.84,   # open terrace: rain keeps more guests away
+    'city': 'dng',
 }
 BRANCH_PROFILES = {
     '5771ec7d-56ec-4c1b-aa94-ea30a14e0528': OFFICE_PROFILE,      # Chi nhanh Trung Tam
@@ -42,6 +48,14 @@ DEFAULT_PROFILE = {**OFFICE_PROFILE, 'base': 40}
 
 WEEKEND_HOUR_BOOST = {9: 1.4, 10: 1.6, 11: 1.3, 15: 1.3, 16: 1.3, 7: 0.7, 8: 0.75}
 DOW_MULT = {0: 0.88, 1: 0.90, 2: 0.94, 3: 0.97, 4: 1.06, 5: 1.28, 6: 1.22}   # Mon..Sun
+
+# Rain levels from the real daily rainfall (mm over the local day). ERA5 is a ~25 km grid average and
+# reports light drizzle on most days of the rainy season, so a day only counts as rainy from 5 mm.
+# Must match RAIN_DAY_MM in ai-service, which compares revenue on rainy and dry days.
+RAIN_MODERATE_MM = 5.0
+RAIN_HEAVY_MM = 20.0
+HEAVY_RAIN_EXTRA = 0.9   # heavy rain keeps a further 10% of guests away
+# Only for a day or city missing from the weather file: the old monthly rain probability.
 RAIN_PROB = {1: 0.05, 2: 0.05, 3: 0.08, 4: 0.15, 5: 0.35, 6: 0.45, 7: 0.50, 8: 0.55, 9: 0.60,
              10: 0.50, 11: 0.30, 12: 0.12}
 SPECIAL_DAYS = {  # (month, day): multiplier
@@ -97,6 +111,27 @@ def fmt(ts: datetime) -> str:
     return ts.strftime('%Y-%m-%d %H:%M:%S')
 
 
+def load_rain(path: Path) -> dict:
+    """{(city, 'YYYY-MM-DD'): mm} from the CSV written by fetch_weather.py; empty if the file is missing."""
+    rain = {}
+    if not path.exists():
+        return rain
+    with open(path, encoding='utf-8') as fh:
+        for row in csv.DictReader(fh):
+            rain[(row['city'], row['date'])] = float(row['precipitation_mm'])
+    return rain
+
+
+def rain_level(rain: dict, city: str, day: date) -> tuple[int, bool]:
+    """(0 dry / 1 moderate / 2 heavy, True when it came from real data)."""
+    mm = rain.get((city, day.isoformat()))
+    if mm is None:
+        return (1 if rng.random() < RAIN_PROB.get(day.month, 0.3) else 0), False
+    if mm >= RAIN_HEAVY_MM:
+        return 2, True
+    return (1 if mm >= RAIN_MODERATE_MM else 0), True
+
+
 def item_options(name: str, rainy: bool):
     if name in FOOD:
         heat = 'warm_up' if rng.random() < (0.6 if rainy else 0.4) else 'serve_now'
@@ -116,7 +151,9 @@ def main():
     parser.add_argument('workdir')
     parser.add_argument('--days', type=int, default=181)
     parser.add_argument('--end', help='last day (YYYY-MM-DD), default: yesterday')
+    parser.add_argument('--weather', default=str(Path(__file__).parent / 'weather' / 'rain_daily.csv'))
     args = parser.parse_args()
+    rain = load_rain(Path(args.weather))
     work = Path(args.workdir)
     end = date.fromisoformat(args.end) if args.end else date.today() - timedelta(days=1)
     start = end - timedelta(days=args.days - 1)
@@ -136,19 +173,23 @@ def main():
     used_ids: set = set()
     orders, items, payments = [], [], []
     total_days = (end - start).days
-    rainy_count = 0
+    rain_days = defaultdict(lambda: [0, 0, 0])   # branch -> [moderate, heavy, days without real data]
 
     day = start
     while day <= end:
         progress = (day - start).days / max(1, total_days)
-        rainy = rng.random() < RAIN_PROB.get(day.month, 0.3)
-        rainy_count += rainy
         weekend = day.weekday() >= 5
         for branch_id in branches:
             profile = BRANCH_PROFILES.get(branch_id, DEFAULT_PROFILE)
+            level, real = rain_level(rain, profile['city'], day)
+            rainy = level > 0
+            if level:
+                rain_days[branch_id][level - 1] += 1
+            if not real:
+                rain_days[branch_id][2] += 1
             mult = (0.86 + 0.28 * progress) * DOW_MULT[day.weekday()] * SPECIAL_DAYS.get((day.month, day.day), 1.0)
             if rainy:
-                mult *= profile['rain_mult']
+                mult *= profile['rain_mult'] * (HEAVY_RAIN_EXTRA if level == 2 else 1.0)
             count = max(5, round(profile['base'] * mult * rng.gauss(1.0, 0.08)))
             hours = dict(profile['hours'])
             if weekend:
@@ -227,10 +268,14 @@ def main():
     for o in completed:
         by_branch[o['branchId']][0] += 1
         by_branch[o['branchId']][1] += o['totalAmount']
-    print(f'{start} -> {end}: {total_days + 1} days ({rainy_count} rainy), orders={len(orders)} '
+    print(f'{start} -> {end}: {total_days + 1} days, orders={len(orders)} '
           f'completed={len(completed)} items={len(items)} payments={len(payments)}')
     for branch_id, (n, revenue) in by_branch.items():
-        print(f'  {branch_id}: {n} orders, revenue {revenue:,} VND, {n / (total_days + 1):.1f}/day')
+        moderate, heavy, missing = rain_days[branch_id]
+        city = BRANCH_PROFILES.get(branch_id, DEFAULT_PROFILE)['city']
+        print(f'  {branch_id} ({city}): {n} orders, revenue {revenue:,} VND, {n / (total_days + 1):.1f}/day, '
+              f'rain {moderate} moderate + {heavy} heavy days'
+              + (f', {missing} days without real weather (monthly probability used)' if missing else ''))
 
 
 if __name__ == '__main__':
