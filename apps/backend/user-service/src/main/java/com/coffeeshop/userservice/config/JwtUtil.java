@@ -45,7 +45,10 @@ public class JwtUtil {
                 .claim("branchId", branchId)
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + expiration))
-                .signWith(getSigningKey())
+                // Pin HS256: without an algorithm jjwt picks it from the key length (HS512 for a key of
+                // 64+ bytes, e.g. `openssl rand -hex 32`), and the Node services verify HS256 only, so every
+                // report/inventory/payment call failed with 401 and the frontend logged the user out.
+                .signWith(getSigningKey(), Jwts.SIG.HS256)
                 .compact();
     }
 

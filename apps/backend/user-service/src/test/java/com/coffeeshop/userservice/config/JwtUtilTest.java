@@ -49,6 +49,22 @@ class JwtUtilTest {
     }
 
     @Test
+    void signsWithHs256EvenWithALongSecret() {
+        // 64 characters, like `openssl rand -hex 32`: jjwt would choose HS512 on its own, which the
+        // Node services (HS256 only) reject.
+        JwtUtil longKey = new JwtUtil();
+        ReflectionTestUtils.setField(longKey, "secret", "0123456789abcdef".repeat(4));
+        ReflectionTestUtils.setField(longKey, "expiration", 86_400_000L);
+
+        String token = longKey.generateToken("user-4", "user4@coffee.local", "ADMIN", "branch-1");
+        String header = new String(
+                java.util.Base64.getUrlDecoder().decode(token.substring(0, token.indexOf('.'))),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(header.contains("\"HS256\""), header);
+        assertEquals("user-4", longKey.getUserIdFromToken(token));
+    }
+
+    @Test
     void refusesToStartWithABlankSecret() {
         JwtUtil blank = new JwtUtil();
         ReflectionTestUtils.setField(blank, "secret", "  ");
