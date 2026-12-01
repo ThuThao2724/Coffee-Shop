@@ -11,7 +11,9 @@ Mọi bản ghi có id bắt đầu bằng `demo_`. Có thể xóa toàn bộ b�
   - Riverside: đông chiều và tối.
   - Chi nhánh khác dùng hồ sơ mặc định.
 - **Ngày:** cuối tuần đông hơn, có xu hướng tăng dần, ngày lễ (2/9, Trung thu, 20/10...) đông hơn.
-- **Ngày mưa:** theo mùa mưa, ít khách hơn và bán nhiều đồ nóng hơn.
+- **Ngày mưa:** theo **lượng mưa thật từng ngày** của thành phố mỗi chi nhánh (Open-Meteo / ERA5, file `weather/rain_daily.csv`). Mưa từ 5 mm là mưa vừa, từ 20 mm là mưa to. Ngày mưa ít khách hơn và bán nhiều đồ nóng hơn.
+
+Phần nào có nguồn, phần nào là giả định: xem [PHUONG_PHAP.md](PHUONG_PHAP.md).
 - **Món:** đổi theo khung giờ. Mỗi món có size, đá và đường; giá lưu gồm cả phụ thu size, giống order-service.
 - **Thanh toán:** tiền mặt và SePay, tỷ lệ SePay tăng dần. Khoảng 2% đơn bị hủy.
 - **Giờ lưu:** theo UTC, giống các service.
@@ -25,6 +27,9 @@ Chạy từ thư mục gốc của repo, khi hệ thống `docker compose` đang
 # 0. Sao lưu trước
 docker exec coffe-shop-postgres-1 sh -c 'pg_dump -U "$POSTGRES_USER" -d orderdb' | gzip > orderdb.sql.gz
 docker exec coffe-shop-postgres-1 sh -c 'pg_dump -U "$POSTGRES_USER" -d paymentdb' | gzip > paymentdb.sql.gz
+
+# 0b. (Khi cần dữ liệu đến ngày mới hơn) tải lại lượng mưa thật, mặc định đến hôm qua
+python ops/scripts/demo-orders/fetch_weather.py --start 2026-01-01
 
 # 1. Lấy bàn và thực đơn thật của từng chi nhánh
 bash ops/scripts/demo-orders/run.sh export /tmp/demo-orders

@@ -44,6 +44,8 @@ SENTIMENT_SOURCE_COUNT = Counter("ai_sentiment_source_total", "Sentiment source 
 REPORT_DATABASE_URL = os.getenv("REPORT_DATABASE_URL", "").strip().split("?")[0]
 ORDER_DATABASE_URL = os.getenv("ORDER_DATABASE_URL", "").strip().split("?")[0]
 PAYMENT_DATABASE_URL = os.getenv("PAYMENT_DATABASE_URL", "").strip().split("?")[0]
+# userdb, only read for a branch's address (which city's weather to use).
+USER_DATABASE_URL = os.getenv("USER_DATABASE_URL", "").strip().split("?")[0]
 CHATBOT_SQL_TIMEOUT_MS = int(os.getenv("AI_CHATBOT_SQL_TIMEOUT_MS", "2000"))
 CHATBOT_MAX_ROWS = int(os.getenv("AI_CHATBOT_MAX_ROWS", "200"))
 AI_ROLLOUT_PERCENT = int(os.getenv("AI_ROLLOUT_PERCENT", "10"))
@@ -1472,14 +1474,64 @@ def forecast_hourly_profile(request: Request, branchId: str, weeks: int = 12):
     }
 
 
+# Weather location per city, matched against the branch address. Keep the hcm/dng coordinates equal to
+# CITIES in ops/scripts/demo-orders/fetch_weather.py so the demo data and this analysis read the same
+# Open-Meteo grid cell. A branch whose address names no listed city uses TP HCM.
+CITY_COORDINATES: dict[str, tuple[float, float, tuple[str, ...]]] = {
+    "TP Ho Chi Minh": (10.7769, 106.7009, ("ho chi minh", "hcm", "sai gon", "saigon")),
+    "Da Nang": (16.0678, 108.2208, ("da nang", "danang")),
+    "Ha Noi": (21.0285, 105.8542, ("ha noi", "hanoi")),
+    "Hai Phong": (20.8449, 106.6881, ("hai phong",)),
+    "Can Tho": (10.0452, 105.7469, ("can tho",)),
+}
+DEFAULT_WEATHER_CITY = "TP Ho Chi Minh"
+# Open-Meteo values are ~25 km ERA5 grid averages and report light drizzle on most rainy-season days;
+# from 5 mm a day counts as rainy (also the threshold the demo-order generator uses).
+RAIN_DAY_MM = 5.0
+
+
+def city_for_address(address: str | None) -> str:
+    import unicodedata
+
+    text = unicodedata.normalize("NFD", str(address or "")).replace("đ", "d").replace("Đ", "D")
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn").lower()
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    padded = f" {text} "
+    for city, (_lat, _lon, keywords) in CITY_COORDINATES.items():
+        if any(f" {keyword} " in padded for keyword in keywords):
+            return city
+    return DEFAULT_WEATHER_CITY
+
+
+def branch_weather_city(branch_id: str) -> str:
+    if not USER_DATABASE_URL:
+        return DEFAULT_WEATHER_CITY
+    try:
+        rows = execute_sql_with_url(USER_DATABASE_URL, "SELECT address FROM branches WHERE id = %s", [branch_id])
+    except Exception:
+        return DEFAULT_WEATHER_CITY
+    return city_for_address(rows[0].get("address") if rows else None)
+
+
 @app.get("/api/ai/forecast/weather")
-def forecast_weather(request: Request, branchId: str, lat: float = 10.78, lon: float = 106.70, rainMm: float = 1.0):
+def forecast_weather(
+    request: Request,
+    branchId: str,
+    lat: float | None = None,
+    lon: float | None = None,
+    rainMm: float = RAIN_DAY_MM,
+):
     authorize_request(request, branchId, AI_MANAGER_ROLES)
+    city = None
+    if lat is None or lon is None:
+        city = branch_weather_city(branchId)
+        lat, lon = CITY_COORDINATES[city][0], CITY_COORDINATES[city][1]
     cache_key = f"{branchId}|{lat}|{lon}|{rainMm}"
     hit = WEATHER_CACHE.get(cache_key)
     if hit and time.time() - hit[0] < 3600:
         return hit[1]
     result = _forecast_weather_impl(branchId, lat, lon, rainMm)
+    result["location"] = {"city": city, "lat": lat, "lon": lon, "rainDayMm": rainMm}
     WEATHER_CACHE[cache_key] = (time.time(), result)
     return result
 
