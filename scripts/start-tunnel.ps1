@@ -173,15 +173,27 @@ Pop-Location
 if ($composeExit -ne 0) { Fail 'docker compose up -d bi loi.' }
 
 Write-Host '    Dang doi table-service san sang...'
+# The gateway refuses a public GET /api/tables without branchId (it would list every branch's tables),
+# so read the branch ids from tabledb and list the tables branch by branch.
+Push-Location $root
+$branchIds = @(docker compose exec -T postgres psql -U postgres -d tabledb -Atc 'SELECT DISTINCT branch_id FROM tables WHERE branch_id IS NOT NULL' 2>$null |
+  ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+Pop-Location
+if ($branchIds.Count -eq 0) { Fail 'Khong doc duoc danh sach chi nhanh tu tabledb (postgres co dang chay khong?).' }
+
 $tables = $null
 $deadline = (Get-Date).AddSeconds(180)
 while ((Get-Date) -lt $deadline -and $null -eq $tables) {
   Start-Sleep -Seconds 5
   try {
-    $resp = Invoke-RestMethod -Uri "$localBase/api/tables" -TimeoutSec 10
-    if ($resp -is [array]) { $tables = $resp }
-    elseif ($resp.data) { $tables = @($resp.data) }
-    else { $tables = @($resp) }
+    $found = @()
+    foreach ($branchId in $branchIds) {
+      $resp = Invoke-RestMethod -Uri "$localBase/api/tables?branchId=$branchId" -TimeoutSec 10
+      if ($resp -is [array]) { $found += $resp }
+      elseif ($resp.data) { $found += @($resp.data) }
+      else { $found += @($resp) }
+    }
+    $tables = $found
   } catch { }
 }
 if ($null -eq $tables) { Fail 'table-service khong san sang sau 3 phut.' }
