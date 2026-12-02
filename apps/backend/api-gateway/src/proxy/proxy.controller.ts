@@ -545,6 +545,11 @@ export class ProxyController {
       this.requireRoles(req, ['ADMIN', 'MANAGER', 'WAITER', 'STAFF']);
       return;
     }
+    // Confirming a bank transfer by hand marks money as received: managers and admins only.
+    if (method === 'POST' && /^\/api\/v1\/payments\/[^/]+\/confirm-transfer$/.test(path)) {
+      this.requireRoles(req, ['ADMIN', 'MANAGER']);
+      return;
+    }
   }
 
   private requireRoles(req: Request, allowedRoles: StaffRole[]) {
