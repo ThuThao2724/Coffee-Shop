@@ -9,11 +9,13 @@ docker compose up -d postgres redis user-service table-service order-service cha
 echo "[seed] Waiting a few seconds for services to initialize..."
 sleep 10
 
+# The service images ship without npm/npx (see their Dockerfiles), so call the Prisma CLI and the
+# seed script directly.
 echo "[seed] Seeding inventory-service..."
-docker compose exec -T inventory-service sh -lc "npx prisma db push && npm run seed"
+docker compose exec -T inventory-service sh -lc "./node_modules/.bin/prisma db push && node prisma/seed.js"
 
 echo "[seed] Seeding order-service (menu + promotions + recipes)..."
-docker compose exec -T order-service sh -lc "npx prisma db push --accept-data-loss && npm run seed"
+docker compose exec -T order-service sh -lc "./node_modules/.bin/prisma db push --accept-data-loss && node prisma/seed.js"
 
 echo "[seed] Database seed completed."
 echo "[seed] Default users are auto-seeded by user-service (TestAccountSeeder)."
