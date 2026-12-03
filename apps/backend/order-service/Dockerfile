@@ -15,15 +15,15 @@ RUN npm prune --omit=dev
 FROM node:22-bookworm-slim AS runner
 # Apply Debian security updates published after the base image was built.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
-# The npm bundled with the base image ships vulnerable copies of tar/glob/brace-expansion;
-# npm is still needed at start-up for `npx prisma migrate deploy`.
-RUN npm install -g npm@11.21.2 && npm cache clean --force
 WORKDIR /app
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/package*.json ./
-RUN npx prisma generate
+# Generate the Prisma client, then remove npm/npx from the runtime image: the bundled npm ships a
+# vulnerable tar (fixed only in tar 8, which no npm release uses yet) and nothing needs npm at run
+# time. Start-up (docker-compose.yml) and seed-database.sh call node_modules/.bin/prisma directly.
+RUN ./node_modules/.bin/prisma generate   && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 # Run as the unprivileged user shipped with the node image (this service writes nothing to disk).
 # The file logger writes to ./logs: create it for the unprivileged user.
 RUN mkdir -p /app/logs && chown node:node /app/logs
