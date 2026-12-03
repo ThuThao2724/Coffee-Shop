@@ -191,17 +191,17 @@ services:
       - -c
       - |
         set -e
-        if ! out=$$(npx prisma migrate deploy 2>&1); then
+        if ! out=$$(./node_modules/.bin/prisma migrate deploy 2>&1); then
           echo "$$out"
           echo "$$out" | grep -q P3005 || exit 1
           echo "Database has tables but no migration history (created by db push): baselining 0_init"
-          npx prisma db push --skip-generate
-          npx prisma migrate resolve --applied 0_init
-          npx prisma migrate deploy
+          ./node_modules/.bin/prisma db push --skip-generate
+          ./node_modules/.bin/prisma migrate resolve --applied 0_init
+          ./node_modules/.bin/prisma migrate deploy
         else
           echo "$$out"
         fi
-        npx prisma db seed
+        ./node_modules/.bin/prisma db seed
         exec node dist/src/main.js
     expose:
       - "3001"
@@ -244,13 +244,13 @@ services:
       - -c
       - |
         set -e
-        if ! out=$$(npx prisma migrate deploy 2>&1); then
+        if ! out=$$(./node_modules/.bin/prisma migrate deploy 2>&1); then
           echo "$$out"
           echo "$$out" | grep -q P3005 || exit 1
           echo "Database has tables but no migration history (created by db push): baselining 0_init"
-          npx prisma db push --skip-generate
-          npx prisma migrate resolve --applied 0_init
-          npx prisma migrate deploy
+          ./node_modules/.bin/prisma db push --skip-generate
+          ./node_modules/.bin/prisma migrate resolve --applied 0_init
+          ./node_modules/.bin/prisma migrate deploy
         else
           echo "$$out"
         fi
@@ -296,17 +296,17 @@ services:
       - -c
       - |
         set -e
-        if ! out=$$(npx prisma migrate deploy 2>&1); then
+        if ! out=$$(./node_modules/.bin/prisma migrate deploy 2>&1); then
           echo "$$out"
           echo "$$out" | grep -q P3005 || exit 1
           echo "Database has tables but no migration history (created by db push): baselining 0_init"
-          npx prisma db push --skip-generate
-          npx prisma migrate resolve --applied 0_init
-          npx prisma migrate deploy
+          ./node_modules/.bin/prisma db push --skip-generate
+          ./node_modules/.bin/prisma migrate resolve --applied 0_init
+          ./node_modules/.bin/prisma migrate deploy
         else
           echo "$$out"
         fi
-        npx prisma db seed
+        ./node_modules/.bin/prisma db seed
         exec node dist/src/main.js
     expose:
       - "3005"
@@ -349,13 +349,13 @@ services:
       - -c
       - |
         set -e
-        if ! out=$$(npx prisma migrate deploy 2>&1); then
+        if ! out=$$(./node_modules/.bin/prisma migrate deploy 2>&1); then
           echo "$$out"
           echo "$$out" | grep -q P3005 || exit 1
           echo "Database has tables but no migration history (created by db push): baselining 0_init"
-          npx prisma db push --skip-generate
-          npx prisma migrate resolve --applied 0_init
-          npx prisma migrate deploy
+          ./node_modules/.bin/prisma db push --skip-generate
+          ./node_modules/.bin/prisma migrate resolve --applied 0_init
+          ./node_modules/.bin/prisma migrate deploy
         else
           echo "$$out"
         fi
@@ -426,13 +426,13 @@ services:
       - -c
       - |
         set -e
-        if ! out=$$(npx prisma migrate deploy 2>&1); then
+        if ! out=$$(./node_modules/.bin/prisma migrate deploy 2>&1); then
           echo "$$out"
           echo "$$out" | grep -q P3005 || exit 1
           echo "Database has tables but no migration history (created by db push): baselining 0_init"
-          npx prisma db push --skip-generate
-          npx prisma migrate resolve --applied 0_init
-          npx prisma migrate deploy
+          ./node_modules/.bin/prisma db push --skip-generate
+          ./node_modules/.bin/prisma migrate resolve --applied 0_init
+          ./node_modules/.bin/prisma migrate deploy
         else
           echo "$$out"
         fi
