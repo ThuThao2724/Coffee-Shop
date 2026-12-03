@@ -276,3 +276,47 @@ describe('ProxyController public table list', () => {
     expect(listTables({}, 'Bearer staff-token')).toBe('allowed');
   });
 });
+
+describe('ProxyController manual transfer confirmation', () => {
+  let controller: ProxyController;
+  const configServiceMock = {
+    get: jest.fn((key: string) => (key === 'JWT_SECRET' ? 'test-secret-that-has-at-least-32-characters' : undefined)),
+  } as unknown as ConfigService;
+  const jwtServiceMock = { verify: jest.fn() } as unknown as JwtService;
+
+  const confirmTransfer = (role?: string) => {
+    if (role) (jwtServiceMock.verify as any).mockReturnValue({ sub: 'u1', role, branchId: 'branch-a' });
+    const req = {
+      method: 'POST',
+      url: '/api/v1/payments/pay_1/confirm-transfer',
+      path: '/api/v1/payments/pay_1/confirm-transfer',
+      query: {},
+      headers: role ? { authorization: 'Bearer token' } : {},
+    } as any;
+    try {
+      (controller as any).authorizeRequest(req);
+      return 'allowed';
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'forbidden';
+      if (error instanceof UnauthorizedException) return 'unauthorized';
+      return String(error);
+    }
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    controller = new ProxyController(configServiceMock, jwtServiceMock);
+  });
+
+  it('lets managers and admins confirm a transfer by hand', () => {
+    expect(confirmTransfer('MANAGER')).toBe('allowed');
+    expect(confirmTransfer('ADMIN')).toBe('allowed');
+  });
+
+  it('refuses waiters, staff, customers and anonymous callers', () => {
+    expect(confirmTransfer('WAITER')).toBe('forbidden');
+    expect(confirmTransfer('STAFF')).toBe('forbidden');
+    expect(confirmTransfer('CUSTOMER')).toBe('forbidden');
+    expect(['forbidden', 'unauthorized']).toContain(confirmTransfer());
+  });
+});

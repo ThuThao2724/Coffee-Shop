@@ -5,6 +5,7 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PaymentReturnDto } from './dto/return.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { ConfirmCashDto } from './dto/confirm-cash.dto';
+import { ConfirmTransferDto } from './dto/confirm-transfer.dto';
 import { VerifyPaymentDto } from './dto/verify-payment.dto';
 import type { Request } from 'express';
 import { KafkaService } from '../../kafka/kafka.service';
@@ -176,6 +177,18 @@ export class PaymentController {
   confirmCash(@Req() req: Request, @Param('paymentId') paymentId: string, @Body() dto: ConfirmCashDto) {
     this.requireRoles(req, ['ADMIN', 'MANAGER', 'WAITER', 'STAFF', 'INTERNAL_SERVICE']);
     return this.paymentService.confirmCashPayment(paymentId, dto.confirmedBy, dto.amountReceived);
+  }
+
+  @Post(':paymentId/confirm-transfer')
+  @ApiOperation({ summary: 'Manager/admin confirms a bank transfer seen in the banking app (no webhook received)' })
+  @ApiResponse({ status: 200, description: 'Transfer payment confirmed.' })
+  @ApiBody({ type: ConfirmTransferDto, required: false })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  confirmTransfer(@Req() req: Request, @Param('paymentId') paymentId: string, @Body() dto: ConfirmTransferDto) {
+    this.requireRoles(req, ['ADMIN', 'MANAGER']);
+    return this.paymentService.confirmTransferManually(paymentId, (req as any).user || {}, dto?.note);
   }
 
   private requireRoles(req: Request, allowed: string[]) {

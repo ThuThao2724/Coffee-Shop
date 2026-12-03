@@ -2052,6 +2052,64 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     return this.buildResponse(updated);
   }
 
+  /**
+   * A manager or admin confirms by hand that a bank transfer arrived, after seeing it in the banking
+   * app, for when the provider sends no webhook (e.g. the bank account is not tracked by SePay).
+   * Records who confirmed it, when and why. A manager can only confirm a payment of their own branch.
+   */
+  async confirmTransferManually(
+    paymentId: string,
+    actor: { sub?: string; email?: string; roles?: string[]; branchId?: string },
+    note?: string,
+  ) {
+    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
+    if (!payment) {
+      throw new NotFoundException(`Payment ${paymentId} not found`);
+    }
+    if (payment.provider === 'CASH') {
+      throw new BadRequestException(`Payment ${paymentId} is CASH: use confirm-cash`);
+    }
+
+    const roles = (Array.isArray(actor?.roles) ? actor.roles : []).map((role) => String(role || '').toUpperCase());
+    if (!roles.includes('ADMIN')) {
+      const metadata = (payment.metadata && typeof payment.metadata === 'object' ? payment.metadata : {}) as Record<string, any>;
+      const paymentBranch = String(metadata.branchId || '').trim();
+      const actorBranch = String(actor?.branchId || '').trim();
+      if (!paymentBranch || !actorBranch || paymentBranch !== actorBranch) {
+        throw new ForbiddenException('Payment belongs to another branch');
+      }
+    }
+
+    if (payment.status === PaymentStatus.PAID) {
+      return this.buildResponse(payment);
+    }
+    const confirmable: PaymentStatus[] = [PaymentStatus.PENDING, PaymentStatus.WAITING_TRANSFER, PaymentStatus.EXPIRED];
+    if (!confirmable.includes(payment.status)) {
+      throw new BadRequestException(`Payment ${paymentId} is ${payment.status} and cannot be confirmed`);
+    }
+
+    const confirmedBy = String(actor?.email || actor?.sub || 'staff');
+    const updated = await this.updatePaymentStatus(payment.id, PaymentStatus.PAID, payment.transactionId || undefined, {
+      verificationSource: 'manual-bank-check',
+      amountReceived: Math.round(Number(payment.amount)),
+      manualConfirmation: {
+        confirmedBy,
+        confirmedById: actor?.sub || null,
+        confirmedAt: new Date().toISOString(),
+        previousStatus: payment.status,
+        note: String(note || '').trim().slice(0, 500) || null,
+      },
+    });
+
+    await this.sendChatPaymentMessage(
+      payment.tableId || '',
+      `[PAYMENT_TRANSFER_CONFIRMED] Da xac nhan nhan chuyen khoan cho don ${payment.orderId}.`,
+    );
+
+    this.logger.log(`Transfer payment ${payment.id} confirmed by hand by ${confirmedBy}`);
+    return this.buildResponse(updated);
+  }
+
   async confirmCashPayment(paymentId: string, confirmedBy?: string, amountReceived?: number) {
     const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
     if (!payment) {

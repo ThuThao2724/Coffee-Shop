@@ -298,3 +298,94 @@ describe('PaymentService SePay authentication and relay', () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+describe('PaymentService.confirmTransferManually', () => {
+  const waiting = () => ({
+    id: 'pay_1',
+    orderId: 'ORDER1',
+    tableId: 'table-1',
+    provider: 'SEPAY',
+    amount: 137000,
+    status: PaymentStatus.WAITING_TRANSFER as PaymentStatus,
+    transactionId: 'sepay_ORDER1_1',
+    metadata: { branchId: 'branch-a' } as Record<string, any>,
+  });
+  const manager = { sub: 'm1', email: 'manager@shop.local', roles: ['MANAGER'], branchId: 'branch-a' };
+
+  function setup(payment: ReturnType<typeof waiting> | null = waiting()) {
+    const { service, prisma } = makeService();
+    prisma.payment.findUnique.mockResolvedValue(payment);
+    const update = jest
+      .spyOn(service as any, 'updatePaymentStatus')
+      .mockImplementation(async (id: any, status: any, _tx: any, metadata: any) => ({ ...payment, id, status, metadata }));
+    jest.spyOn(service as any, 'sendChatPaymentMessage').mockResolvedValue(undefined);
+    jest.spyOn(service as any, 'buildResponse').mockImplementation((p: any) => ({ paymentId: p.id, status: p.status, metadata: p.metadata }));
+    return { service, update };
+  }
+
+  it('marks a waiting transfer PAID and records who confirmed it', async () => {
+    const { service, update } = setup();
+
+    const result: any = await service.confirmTransferManually('pay_1', manager, 'Da thay tien trong app BIDV');
+
+    expect(result.status).toBe(PaymentStatus.PAID);
+    expect(update).toHaveBeenCalledWith('pay_1', PaymentStatus.PAID, 'sepay_ORDER1_1', expect.objectContaining({
+      verificationSource: 'manual-bank-check',
+      amountReceived: 137000,
+      manualConfirmation: expect.objectContaining({
+        confirmedBy: 'manager@shop.local',
+        previousStatus: PaymentStatus.WAITING_TRANSFER,
+        note: 'Da thay tien trong app BIDV',
+      }),
+    }));
+  });
+
+  it('also confirms a transfer that arrived after the payment expired', async () => {
+    const { service, update } = setup({ ...waiting(), status: PaymentStatus.EXPIRED });
+
+    await service.confirmTransferManually('pay_1', manager);
+
+    expect(update).toHaveBeenCalledWith('pay_1', PaymentStatus.PAID, expect.anything(), expect.any(Object));
+  });
+
+  it('refuses a manager of another branch', async () => {
+    const { service, update } = setup();
+
+    await expect(
+      service.confirmTransferManually('pay_1', { ...manager, branchId: 'branch-b' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('lets an admin confirm a payment of any branch', async () => {
+    const { service, update } = setup();
+
+    await service.confirmTransferManually('pay_1', { sub: 'a1', roles: ['ADMIN'], branchId: 'branch-z' });
+
+    expect(update).toHaveBeenCalled();
+  });
+
+  it('refuses a cash payment and a cancelled payment', async () => {
+    const cash = setup({ ...waiting(), provider: 'CASH' });
+    await expect(cash.service.confirmTransferManually('pay_1', manager)).rejects.toBeInstanceOf(BadRequestException);
+
+    const cancelled = setup({ ...waiting(), status: PaymentStatus.CANCELLED });
+    await expect(cancelled.service.confirmTransferManually('pay_1', manager)).rejects.toBeInstanceOf(BadRequestException);
+    expect(cancelled.update).not.toHaveBeenCalled();
+  });
+
+  it('does nothing more for a payment that is already PAID', async () => {
+    const { service, update } = setup({ ...waiting(), status: PaymentStatus.PAID });
+
+    const result: any = await service.confirmTransferManually('pay_1', manager);
+
+    expect(result.status).toBe(PaymentStatus.PAID);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 for an unknown payment', async () => {
+    const { service } = setup(null);
+
+    await expect(service.confirmTransferManually('missing', manager)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});

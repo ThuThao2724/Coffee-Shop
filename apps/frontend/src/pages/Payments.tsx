@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
+import toast from 'react-hot-toast'
 import Card from '@/components/ui/Card'
 import Button from '@/components/ui/Button'
 import api from '@/utils/api'
@@ -80,15 +81,21 @@ const getTransactionTime = (payment: PaymentApi): string => {
 
 const formatCurrency = (amount: number): string => `${Number(amount || 0).toLocaleString('vi-VN')}đ`
 
-const readErrorMessage = (error: unknown): string => {
+const readErrorMessage = (error: unknown, fallback = 'Không tải được dữ liệu thanh toán'): string => {
   if (axios.isAxiosError(error)) {
     const message = error.response?.data?.message
     if (typeof message === 'string' && message.trim()) {
       return message
     }
   }
-  return 'Không tải được dữ liệu thanh toán'
+  return fallback
 }
+
+// A bank transfer the provider never reported (no webhook) can be confirmed by hand once the money is
+// seen in the banking app. Cash has its own confirmation in the order screen.
+const CONFIRMABLE_TRANSFER_STATUSES = new Set(['PENDING', 'WAITING_TRANSFER', 'EXPIRED'])
+const isConfirmableTransfer = (payment: PaymentApi): boolean =>
+  payment.provider !== 'CASH' && CONFIRMABLE_TRANSFER_STATUSES.has(payment.status)
 
 export default function Payments() {
   const selectedBranchId = useBranchScopeStore((state) => state.selectedBranchId)
@@ -99,6 +106,41 @@ export default function Payments() {
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null)
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  const userRole = String(user?.role || '').toUpperCase()
+  const canConfirmTransfer = userRole === 'ADMIN' || userRole === 'MANAGER'
+
+  const confirmTransfer = async (payment: PaymentApi) => {
+    const note = window.prompt(
+      `Xác nhận đã nhận chuyển khoản ${formatCurrency(payment.amount)} cho đơn ${payment.orderId}?\n\n` +
+        'Chỉ xác nhận khi đã thấy tiền vào tài khoản trong app ngân hàng. Ghi chú (có thể sửa):',
+      'Đã kiểm tra trong app ngân hàng',
+    )
+    if (note === null) return
+    setConfirmingId(payment.paymentId)
+    try {
+      await api.post(`/v1/payments/${payment.paymentId}/confirm-transfer`, { note: note.trim() || undefined })
+      toast.success(`Đã xác nhận thanh toán ${formatCurrency(payment.amount)}`)
+      await loadPayments()
+    } catch (error: unknown) {
+      toast.error(readErrorMessage(error, 'Không xác nhận được thanh toán'))
+    } finally {
+      setConfirmingId(null)
+    }
+  }
+
+  const renderConfirmButton = (payment: PaymentApi) =>
+    canConfirmTransfer && isConfirmableTransfer(payment) ? (
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => void confirmTransfer(payment)}
+        loading={confirmingId === payment.paymentId}
+        disabled={confirmingId !== null && confirmingId !== payment.paymentId}
+      >
+        Xác nhận đã nhận CK
+      </Button>
+    ) : null
 
   const loadPayments = async (initial = false) => {
     if (initial) {
@@ -253,6 +295,7 @@ export default function Payments() {
                     {getMethodIcon(payment.provider)} {phuongThucThanhToan(payment.provider)}
                   </p>
                   <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">Mã GD: {payment.transactionId || '-'}</p>
+                  {renderConfirmButton(payment) && <div className="mt-2">{renderConfirmButton(payment)}</div>}
                 </div>
               ))}
             </div>
@@ -268,6 +311,7 @@ export default function Payments() {
                     <th className="pb-3 font-medium text-gray-500">Mã giao dịch</th>
                     <th className="pb-3 font-medium text-gray-500">Trạng thái</th>
                     <th className="pb-3 font-medium text-gray-500">Thời gian</th>
+                    {canConfirmTransfer && <th className="pb-3 font-medium text-gray-500">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -295,6 +339,7 @@ export default function Payments() {
                         </span>
                       </td>
                       <td className="py-3 text-gray-500">{formatDateTime(getTransactionTime(payment))}</td>
+                      {canConfirmTransfer && <td className="py-3">{renderConfirmButton(payment) ?? '-'}</td>}
                     </tr>
                   ))}
                 </tbody>
