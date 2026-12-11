@@ -81,11 +81,29 @@ describe('PaymentService.resolveOrderAmount', () => {
     await expect(resolve(service, 'ORDER1', 50000)).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('refuses an order without a payable amount', async () => {
+  it('refuses a 0đ order that no promotion explains', async () => {
     const { service } = makeService();
-    fetchMock.mockResolvedValue(orderResponse(200, { status: 'PENDING', totalAmount: 0 }));
+    fetchMock.mockResolvedValue(orderResponse(200, { status: 'PENDING', totalAmount: 0, discountAmount: 0 }));
 
     await expect(resolve(service, 'ORDER1', 1000)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it.each([
+    ['missing', { status: 'PENDING' }],
+    ['null', { status: 'PENDING', totalAmount: null, discountAmount: 25000 }],
+    ['negative', { status: 'PENDING', totalAmount: -1, discountAmount: 25000 }],
+  ])('refuses an order whose total is %s, even with a discount', async (_label, body) => {
+    const { service } = makeService();
+    fetchMock.mockResolvedValue(orderResponse(200, body));
+
+    await expect(resolve(service, 'ORDER1', 0)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('accepts 0đ when a promotion covered the whole order', async () => {
+    const { service } = makeService();
+    fetchMock.mockResolvedValue(orderResponse(200, { status: 'PENDING', totalAmount: 0, discountAmount: 25000 }));
+
+    await expect(resolve(service, 'ORDER1', 12500)).resolves.toBe(0);
   });
 
   it('returns 404 when the order does not exist', async () => {
@@ -387,5 +405,71 @@ describe('PaymentService.confirmTransferManually', () => {
     const { service } = setup(null);
 
     await expect(service.confirmTransferManually('missing', manager)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('PaymentService.create for a fully discounted (0đ) order', () => {
+  // A 100% promotion leaves nothing to collect. SePay cannot make a 0đ QR, so the customer used to get
+  // "Order ... has no payable amount" and the order stayed unpaid.
+  function setup(existing: any = null) {
+    const { service, prisma } = makeService();
+    prisma.payment.findUnique.mockResolvedValue(existing);
+    prisma.payment.create.mockImplementation(async ({ data }: any) => ({ id: 'pay_free', ...data }));
+    jest.spyOn(service as any, 'resolveOrderAmount').mockResolvedValue(0);
+    const update = jest
+      .spyOn(service as any, 'updatePaymentStatus')
+      .mockImplementation(async (id: any, status: any, _tx: any, metadata: any) => ({ id, orderId: 'ORDER1', status, metadata }));
+    const qr = jest.spyOn(service as any, 'getOnlineQr');
+    const cashChat = jest.spyOn(service as any, 'sendChatPaymentMessage').mockResolvedValue(undefined);
+    jest.spyOn(service as any, 'buildResponse').mockImplementation((p: any) => ({ paymentId: p.id, status: p.status }));
+    return { service, prisma, update, qr, cashChat };
+  }
+
+  const dto = (provider: string) =>
+    ({ orderId: 'ORDER1', tableId: 'table-1', branchId: 'branch-a', provider, amount: 12500 }) as any;
+
+  it.each(['SEPAY', 'CASH'])('records a new %s payment as paid at once, with no QR', async (provider) => {
+    const { service, prisma, update, qr, cashChat } = setup();
+
+    const result: any = await service.create(dto(provider));
+
+    expect(prisma.payment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ orderId: 'ORDER1', amount: 0, provider, status: PaymentStatus.PENDING }),
+    });
+    expect(update).toHaveBeenCalledWith('pay_free', PaymentStatus.PAID, undefined, expect.objectContaining({
+      fullyDiscounted: true,
+      branchId: 'branch-a',
+    }));
+    expect(result.status).toBe(PaymentStatus.PAID);
+    expect(qr).not.toHaveBeenCalled();
+    expect(cashChat).not.toHaveBeenCalled();
+  });
+
+  it('settles a waiting SePay payment of a 0đ order instead of making a new QR', async () => {
+    const { service, prisma, update, qr } = setup({
+      id: 'pay_old',
+      orderId: 'ORDER1',
+      provider: 'SEPAY',
+      status: PaymentStatus.WAITING_TRANSFER,
+      metadata: {},
+    });
+
+    const result: any = await service.create(dto('SEPAY'));
+
+    expect(update).toHaveBeenCalledWith('pay_old', PaymentStatus.PAID, undefined, expect.objectContaining({ fullyDiscounted: true }));
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+    expect(qr).not.toHaveBeenCalled();
+    expect(result.status).toBe(PaymentStatus.PAID);
+  });
+
+  it('still makes a QR for an order with something to pay', async () => {
+    const { service, update } = setup();
+    (service as any).resolveOrderAmount.mockResolvedValue(12500);
+    jest.spyOn(service as any, 'getOnlineQr').mockReturnValue({ qrImageUrl: 'qr', htmlTag: '', accountName: '', accountNo: '', bankCode: '' });
+
+    const result: any = await service.create(dto('SEPAY'));
+
+    expect(update).not.toHaveBeenCalled();
+    expect(result.status).toBe(PaymentStatus.WAITING_TRANSFER);
   });
 });

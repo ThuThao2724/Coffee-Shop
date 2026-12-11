@@ -1594,12 +1594,21 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       throw new ServiceUnavailableException('Khong the xac dinh so tien don hang, vui long thu lai');
     }
 
-    const order = (await response.json().catch(() => null)) as { status?: string; totalAmount?: number } | null;
+    const order = (await response.json().catch(() => null)) as {
+      status?: string;
+      totalAmount?: number | null;
+      discountAmount?: number | null;
+    } | null;
     if (String(order?.status || '').toUpperCase() === 'CANCELLED') {
       throw new BadRequestException(`Order ${orderId} has been cancelled`);
     }
-    const orderAmount = Math.round(Number(order?.totalAmount));
-    if (!Number.isFinite(orderAmount) || orderAmount <= 0) {
+    const rawTotal = order?.totalAmount;
+    const orderAmount = Math.round(Number(rawTotal));
+    if (rawTotal === null || rawTotal === undefined || !Number.isFinite(orderAmount) || orderAmount < 0) {
+      throw new BadRequestException(`Order ${orderId} has no payable amount`);
+    }
+    // 0đ is only a real total when a promotion covered the whole order; anything else is a broken order.
+    if (orderAmount === 0 && !(Number(order?.discountAmount) > 0)) {
       throw new BadRequestException(`Order ${orderId} has no payable amount`);
     }
 
@@ -1608,6 +1617,20 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Ignoring client amount ${requested} for order ${orderId}; using order total ${orderAmount}`);
     }
     return orderAmount;
+  }
+
+  /**
+   * A promotion that covers the whole order leaves nothing to collect, and SePay cannot make a 0đ QR. Record the
+   * payment as paid at once, so the order goes through the usual paid path: kitchen, staff notice and invoice.
+   */
+  private async settleFreeOrder(paymentId: string, metadataPatch: Record<string, any>) {
+    const settled = await this.updatePaymentStatus(paymentId, PaymentStatus.PAID, undefined, {
+      ...metadataPatch,
+      fullyDiscounted: true,
+      confirmedBy: 'system',
+    });
+    this.logger.log(`Order ${settled.orderId} is fully discounted (0đ): recorded as paid without a transfer`);
+    return settled;
   }
 
   async create(createPaymentDto: CreatePaymentDto) {
@@ -1639,6 +1662,9 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
       }
       if (provider === 'SEPAY' && existing.status !== PaymentStatus.PAID) {
         const amount = await this.resolveOrderAmount(orderId, createPaymentDto.amount);
+        if (amount === 0) {
+          return this.buildResponse(await this.settleFreeOrder(existing.id, { branchId }));
+        }
         const providerPrefix = provider.toLowerCase();
         const transactionId = `${providerPrefix}_${String(orderId).slice(0, 24)}_${Date.now()}`;
         const transferContent = buildUniqueTransferContent(orderId, transactionId);
@@ -1672,6 +1698,24 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     }
 
     const amount = await this.resolveOrderAmount(orderId, createPaymentDto.amount);
+
+    if (amount === 0) {
+      const payment = await this.prisma.payment.create({
+        data: {
+          orderId,
+          tableId,
+          amount,
+          provider,
+          status: PaymentStatus.PENDING,
+          metadata: {
+            customerName: customerName || null,
+            requestedAt: new Date().toISOString(),
+            branchId,
+          },
+        },
+      });
+      return this.buildResponse(await this.settleFreeOrder(payment.id, { branchId }));
+    }
 
     if (provider === 'CASH') {
       const payment = await this.prisma.payment.create({
