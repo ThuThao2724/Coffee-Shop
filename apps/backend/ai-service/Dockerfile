@@ -5,10 +5,11 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
-# Security fixes not yet in the python:3.11-slim base image (HIGH CVEs with a Debian fix):
-# zlib1g, and libzstd1 (CVE-2026-124851, fixed in 1.5.7+dfsg-1+deb13u1).
+# Take every Debian security fix that is not yet in the python:3.11-slim base image. Listing packages one
+# by one (zlib1g, libzstd1) left new HIGH CVEs open each time Debian shipped another fix: glibc
+# CVE-2026-136270 (deb13u6) and OpenSSL CVE-2026-107494 / CVE-2026-124709 (3.5.10) in December 2026.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade zlib1g libzstd1 \
+    && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
