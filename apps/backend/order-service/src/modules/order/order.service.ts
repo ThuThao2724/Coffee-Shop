@@ -2344,6 +2344,7 @@ export class OrderService {
     this.logger.log(
       `Tạo đơn ${order.id} cho bàn ${dto.tableId} – subtotal ${subtotalAmount.toLocaleString()}₫, discount ${discountAmount.toLocaleString()}₫, total ${totalAmount.toLocaleString()}₫`,
     );
+    await this.syncTableOccupancy(order.tableId);
     const enrichedOrder = await this.enrichOrder(order);
     const kafkaPublished = await this.kafkaService.orderCreated({
       id: enrichedOrder.id,
@@ -2800,8 +2801,9 @@ export class OrderService {
 
     if (!updated) throw new NotFoundException(`Không tìm thấy đơn ${id}`);
 
-    if (nextStatus === 'COMPLETED') {
-      await this.updateTableStatus(order.tableId, 'AVAILABLE');
+    // The table is free only once its last open order is closed: another order may still be open on it.
+    if (nextStatus === 'COMPLETED' || nextStatus === 'CANCELLED') {
+      await this.syncTableOccupancy(order.tableId);
     }
 
     this.logger.log(`Cập nhật đơn ${id} → ${nextStatus}`);
@@ -3838,13 +3840,38 @@ export class OrderService {
   }
 
   private async syncTablesAfterAction(fromTableId: string, toTableId: string) {
-    const fromHasActiveOrder = await this.tableHasActiveOrders(fromTableId);
-    const toHasActiveOrder = await this.tableHasActiveOrders(toTableId);
+    await Promise.all([this.syncTableOccupancy(fromTableId), this.syncTableOccupancy(toTableId)]);
+  }
 
-    await Promise.all([
-      this.updateTableStatus(fromTableId, fromHasActiveOrder ? 'OCCUPIED' : 'AVAILABLE'),
-      this.updateTableStatus(toTableId, toHasActiveOrder ? 'OCCUPIED' : 'AVAILABLE'),
-    ]);
+  /**
+   * Keeps the table's stored status in step with its open orders: OCCUPIED while any order is open, AVAILABLE once
+   * none is. The dashboard counts busy tables from this stored status. A table under maintenance is left alone.
+   * Best effort: a failure is logged and never fails the order.
+   */
+  private async syncTableOccupancy(tableId: string) {
+    const normalizedTableId = String(tableId || '').trim();
+    if (!normalizedTableId) return;
+
+    try {
+      const target = (await this.tableHasActiveOrders(normalizedTableId)) ? 'OCCUPIED' : 'AVAILABLE';
+      const current = await this.fetchTableStatus(normalizedTableId);
+      if (current === 'MAINTENANCE' || current === target) return;
+      await this.updateTableStatus(normalizedTableId, target);
+    } catch (error) {
+      this.logger.warn(`Khong dong bo duoc trang thai ban ${normalizedTableId}: ${(error as Error).message}`);
+    }
+  }
+
+  /** The table's current status, or null when table-service cannot tell us. */
+  private async fetchTableStatus(tableId: string): Promise<string | null> {
+    try {
+      const response = await this.fetchWithRetry(`${this.tableServiceUrl}/api/tables/${encodeURIComponent(tableId)}`);
+      if (!response.ok) return null;
+      const payload = (await response.json()) as { status?: string | null };
+      return payload?.status ? String(payload.status).toUpperCase() : null;
+    } catch {
+      return null;
+    }
   }
 
   private async tableHasActiveOrders(tableId: string) {
@@ -3863,6 +3890,8 @@ export class OrderService {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
+          // table-service refuses table writes without a bearer token (401 "Missing bearer token").
+          Authorization: `Bearer ${this.internalServiceToken}`,
         },
         body: JSON.stringify({ status }),
       });
