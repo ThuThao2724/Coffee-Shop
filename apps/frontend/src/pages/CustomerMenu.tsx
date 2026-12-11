@@ -525,11 +525,6 @@ function restoreCartFromSnapshot(raw: unknown): Record<string, CartItem> {
   return next
 }
 
-type DiscountValidationCachePayload = {
-  savedAt: number
-  data: PromotionPreview
-}
-
 const CART_DB_NAME = 'coffee-cart-db'
 const CART_DB_VERSION = 1
 const CART_DB_STORE = 'cart_snapshots'
@@ -2349,17 +2344,7 @@ export default function CustomerMenu() {
 
     setApplyingPromo(true)
     try {
-      const cacheKey = `discount_validate_${code.toUpperCase()}_${Math.floor(cartTotal)}`
-      const cachedRaw = sessionStorage.getItem(cacheKey)
-      if (cachedRaw) {
-        const cached = JSON.parse(cachedRaw) as DiscountValidationCachePayload
-        if (cached?.savedAt && Date.now() - Number(cached.savedAt) <= 5 * 60 * 1000 && cached?.data) {
-          setPromoPreview(cached.data)
-          toast.success('Đã áp dụng mã khuyến mãi (cache)')
-          return
-        }
-      }
-
+      // Always ask the server: a cached result could show a discount the order will not get once the code changes.
       const selectedMenuItemIds = Array.from(
         new Set(
           cartLines
@@ -2382,20 +2367,9 @@ export default function CustomerMenu() {
         code: String(data?.code || code).toUpperCase(),
         description: data?.description || undefined,
         discountAmount: Number(data?.discountAmount || 0),
-        finalAmount: Number(data?.finalAmount || cartTotal),
+        // `??`, not `||`: a 0đ total is a real total, not a missing one.
+        finalAmount: Number(data?.finalAmount ?? cartTotal),
       })
-      sessionStorage.setItem(
-        cacheKey,
-        JSON.stringify({
-          savedAt: Date.now(),
-          data: {
-            code: String(data?.code || code).toUpperCase(),
-            description: data?.description || undefined,
-            discountAmount: Number(data?.discountAmount || 0),
-            finalAmount: Number(data?.finalAmount || cartTotal),
-          },
-        } as DiscountValidationCachePayload),
-      )
       toast.success('Đã áp dụng mã khuyến mãi')
     } catch (error: any) {
       setPromoPreview(null)
@@ -2519,7 +2493,12 @@ export default function CustomerMenu() {
             customerToken ? { headers: { Authorization: `Bearer ${customerToken}` } } : undefined,
           )
           setCurrentPayment(payment)
-          toast.success('Da tao don va hien ma QR thanh toan')
+          if (payment?.status === 'PAID') {
+            // A promotion covered the whole order: nothing to transfer, the order goes straight to the kitchen.
+            toast.success('Đơn được miễn phí nhờ mã khuyến mãi, không cần thanh toán')
+          } else {
+            toast.success('Da tao don va hien ma QR thanh toan')
+          }
         } else {
           toast.success(`Đặt món thành công. Mã đơn: ${maDonHangNgan(newOrderId)}`)
         }
