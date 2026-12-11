@@ -171,6 +171,34 @@ const recipeByItemName: Record<string, Array<{ ingredientId: string; ingredientN
 };
 
 async function main() {
+  // docker-compose runs this seed on every start of order-service. Checking each sample row by name re-created
+  // every category and item the shop had deleted, at each restart or deploy. Seed only an empty database:
+  // the sample menu on the first install, the sample promotion codes while there are none.
+  const [menuItemCount, menuCategoryCount, promotionCodeCount] = await Promise.all([
+    prisma.menuItem.count(),
+    prisma.menuCategory.count(),
+    prisma.promotionCode.count(),
+  ]);
+  const seedMenu = menuItemCount === 0 && menuCategoryCount === 0;
+  const seedPromotions = promotionCodeCount === 0;
+
+  if (seedMenu) {
+    await seedSampleMenu();
+  } else {
+    console.log(`Menu already set up (${menuItemCount} items, ${menuCategoryCount} categories): sample menu skipped`);
+  }
+
+  if (seedPromotions) {
+    for (const promo of promoCodes) {
+      await prisma.promotionCode.create({ data: { ...promo } });
+    }
+    console.log(`Seeded ${promoCodes.length} promotion codes`);
+  } else {
+    console.log(`Promotion codes already set up (${promotionCodeCount}): sample codes skipped`);
+  }
+}
+
+async function seedSampleMenu() {
   const categoryIds: Record<string, string> = {};
   const menuItemIdsByName: Record<string, string> = {};
   const categoryKeys = Object.keys(categoryNameMap);
@@ -225,16 +253,6 @@ async function main() {
     menuItemIdsByName[item.name] = created.id;
   }
 
-  for (const promo of promoCodes) {
-    await prisma.promotionCode.upsert({
-      where: { code: promo.code },
-      update: {},
-      create: {
-        ...promo,
-      },
-    });
-  }
-
   let recipeRows = 0;
   for (const [itemName, recipe] of Object.entries(recipeByItemName)) {
     const menuItemId = menuItemIdsByName[itemName];
@@ -264,7 +282,6 @@ async function main() {
   }
 
   console.log(`Seeded ${items.length} menu items`);
-  console.log(`Seeded ${promoCodes.length} promotion codes`);
   console.log(`Seeded ${recipeRows} menu item ingredient rows`);
 }
 
