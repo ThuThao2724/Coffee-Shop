@@ -942,7 +942,9 @@ export class OrderService {
     }
     const branchId = this.resolveAdminMenuBranchScope(this.normalizeBranchId(dto.branchId), actor);
 
-    const category = await this.resolveCategory(dto.categoryId, undefined);
+    // Check the category against the branch this item is saved for: categories belong to a branch,
+    // and passing no branch made every branch category fail with "chi ap dung cho chi nhanh cu the".
+    const category = await this.resolveCategory(dto.categoryId, branchId);
     const optionBindings = this.normalizeOptionBindings(dto.optionGroups);
     const recipe = await this.hydrateRecipeWithInventory(this.normalizeRecipe(dto.recipe), branchId);
     const nextAvailable = dto.available ?? true;
@@ -1090,8 +1092,11 @@ export class OrderService {
       throw new BadRequestException('Mon dang ban phai co cong thuc nguyen lieu de tru kho tu dong');
     }
 
-    const hasCategoryField = dto.categoryId !== undefined;
-    const category = hasCategoryField ? await this.resolveCategory(dto.categoryId, undefined) : undefined;
+    // The menu form always sends categoryId. Only a changed category is checked against the branch,
+    // so saving an item without touching its category never fails on the category.
+    const requestedCategoryId = dto.categoryId === undefined ? undefined : String(dto.categoryId || '').trim() || null;
+    const hasCategoryField = requestedCategoryId !== undefined && requestedCategoryId !== (existing.categoryId || null);
+    const category = hasCategoryField ? await this.resolveCategory(dto.categoryId, nextBranchId) : undefined;
 
     const data: Prisma.MenuItemUpdateInput = {
       ...(dto.name !== undefined ? { name: String(dto.name || '').trim() } : {}),
@@ -2930,12 +2935,29 @@ export class OrderService {
   async confirmOrderPayment(orderId: string, payload?: { method?: string; amount?: number }) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException(`Không tìm thấy đơn ${orderId}`);
-    if (String(order.status) === 'COMPLETED') {
+    const currentStatus = String(order.status);
+    if (currentStatus === 'COMPLETED') {
       throw new BadRequestException('ORDER_ALREADY_PAID');
     }
-    const completed = await this.updateStatus(orderId, { status: 'COMPLETED' });
+    if (currentStatus === 'CANCELLED') {
+      throw new BadRequestException('ORDER_CANCELLED');
+    }
+
+    // Payment closes an order only once it is READY (served). A customer who pays by QR right after
+    // ordering pays while the order is still PENDING: that payment confirms the order so it reaches the
+    // kitchen, and the order is completed later when staff hand it over. Forcing COMPLETED here failed
+    // with INVALID_STATUS_TRANSITION and left prepaid orders stuck in PENDING, out of the kitchen queue.
+    let updated: any;
+    if (currentStatus === 'READY') {
+      updated = await this.updateStatus(orderId, { status: 'COMPLETED' });
+    } else if (currentStatus === 'PENDING') {
+      updated = await this.updateStatus(orderId, { status: 'CONFIRMED' });
+    } else {
+      updated = await this.findOne(orderId);
+    }
+
     return {
-      ...completed,
+      ...updated,
       payment_status: 'PAID',
       payment_method: String(payload?.method || '').trim().toUpperCase() || null,
       paid_amount: Number(payload?.amount || 0) || Number(order.totalAmount || 0),

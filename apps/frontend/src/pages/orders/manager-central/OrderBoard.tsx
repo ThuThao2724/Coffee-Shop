@@ -30,6 +30,7 @@ interface OrderBoardProps {
   onOpenDetail: (order: ManagerOrder) => void
   onConfirmOrder: (orderId: string) => void
   onMarkReady: (orderId: string) => void
+  onCompleteOrder: (orderId: string) => void
   onOpenPayment: (order: ManagerOrder) => void
 }
 
@@ -50,6 +51,7 @@ export default function OrderBoard({
   onOpenDetail,
   onConfirmOrder,
   onMarkReady,
+  onCompleteOrder,
   onOpenPayment,
 }: OrderBoardProps) {
   const [visibleOrdersByColumn, setVisibleOrdersByColumn] =
@@ -129,6 +131,7 @@ export default function OrderBoard({
                         onOpenDetail={onOpenDetail}
                         onConfirmOrder={onConfirmOrder}
                         onMarkReady={onMarkReady}
+                        onCompleteOrder={onCompleteOrder}
                         onOpenPayment={onOpenPayment}
                       />
                     )

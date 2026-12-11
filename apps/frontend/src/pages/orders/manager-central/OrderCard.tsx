@@ -50,6 +50,7 @@ interface OrderCardProps {
   onOpenDetail: (order: ManagerOrder) => void
   onConfirmOrder: (orderId: string) => void
   onMarkReady: (orderId: string) => void
+  onCompleteOrder: (orderId: string) => void
   onOpenPayment: (order: ManagerOrder) => void
 }
 
@@ -67,10 +68,13 @@ export default function OrderCard({
   onOpenDetail,
   onConfirmOrder,
   onMarkReady,
+  onCompleteOrder,
   onOpenPayment,
 }: OrderCardProps) {
+  // A QR customer pays before the drink is made, so "paid" and "completed" are separate: a paid order
+  // keeps its kitchen status and actions until staff complete it.
   const isPaid = payment?.status === 'PAID'
-  const isCompleted = order.status === 'COMPLETED' || isPaid
+  const isCompleted = order.status === 'COMPLETED'
   const status = isCompleted
     ? STATUS_STYLE.done
     : order.status === 'PENDING'
@@ -112,7 +116,7 @@ export default function OrderCard({
               </p>
               <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${status.chip}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${status.dot}`} aria-hidden="true" />
-                {isPaid ? 'Đã thanh toán' : trangThaiDonHang(order.status)}
+                {isCompleted && isPaid ? 'Đã thanh toán' : trangThaiDonHang(order.status)}
               </span>
             </div>
             <p className="mt-1 text-xs tabular-nums text-slate-500 dark:text-slate-400">{formatDateTime(order.createdAt)}</p>
@@ -161,6 +165,12 @@ export default function OrderCard({
               {payment ? phuongThucThanhToan(payment.provider) : 'Đã hoàn thành'}
             </p>
           )}
+          {!isCompleted && isPaid && payment && (
+            <p className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+              <CheckCircleIcon className="h-4 w-4" aria-hidden="true" />
+              Đã thanh toán · {phuongThucThanhToan(payment.provider)}
+            </p>
+          )}
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -198,9 +208,15 @@ export default function OrderCard({
               <Button size="sm" variant="secondary" className={secondaryButtonClass} onClick={() => onOpenDetail(order)}>
                 Chi tiết
               </Button>
-              <Button size="sm" className={primaryButtonClass} onClick={() => onOpenPayment(order)}>
-                Thanh toán
-              </Button>
+              {isPaid ? (
+                <Button size="sm" className={primaryButtonClass} onClick={() => onCompleteOrder(order.id)}>
+                  Hoàn tất
+                </Button>
+              ) : (
+                <Button size="sm" className={primaryButtonClass} onClick={() => onOpenPayment(order)}>
+                  Thanh toán
+                </Button>
+              )}
             </>
           )}
 

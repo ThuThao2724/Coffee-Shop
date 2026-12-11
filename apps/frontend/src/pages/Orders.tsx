@@ -1297,13 +1297,15 @@ export default function Orders() {
 
   const lockedProvider = payingOrder && createdPayment?.orderId === payingOrder.id ? createdPayment.provider : null
   const posBoardOrders = useMemo(() => {
-    const isPaid = (order: OrderApi) => paymentByOrderId[order.id]?.status === 'PAID'
+    // Columns follow the order status only. A customer who pays by QR right after ordering has a PAID
+    // payment long before the drink is made: putting it in "completed" hid it from staff, so it was never
+    // made. The card shows the paid badge, and a paid READY order gets a "Hoàn tất" button instead.
     return {
-      pending: orders.filter((order) => order.status === 'PENDING' && !isPaid(order)),
-      working: orders.filter((order) => ['CONFIRMED', 'PREPARING', 'READY'].includes(order.status) && !isPaid(order)),
-      completed: orders.filter((order) => order.status === 'COMPLETED' || isPaid(order)),
+      pending: orders.filter((order) => order.status === 'PENDING'),
+      working: orders.filter((order) => ['CONFIRMED', 'PREPARING', 'READY'].includes(order.status)),
+      completed: orders.filter((order) => order.status === 'COMPLETED'),
     }
-  }, [orders, paymentByOrderId])
+  }, [orders])
 
   const boardColumns: ManagerBoardColumn[] = useMemo(
     () => [
@@ -1441,6 +1443,7 @@ export default function Orders() {
             onOpenDetail={setDetailOrder}
             onConfirmOrder={(orderId) => updateOrderStatus(orderId, 'CONFIRMED')}
             onMarkReady={(orderId) => updateOrderStatus(orderId, 'READY')}
+            onCompleteOrder={(orderId) => updateOrderStatus(orderId, 'COMPLETED')}
             onOpenPayment={openPaymentDialog}
           />
         }
