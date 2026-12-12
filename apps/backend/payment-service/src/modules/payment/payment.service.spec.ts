@@ -473,3 +473,130 @@ describe('PaymentService.create for a fully discounted (0đ) order', () => {
     expect(result.status).toBe(PaymentStatus.WAITING_TRANSFER);
   });
 });
+
+describe('PaymentService.create when the customer changes payment method', () => {
+  // A customer picks SePay, then finds their bank account short and wants to pay cash. The switch used to be
+  // refused ("already has payment method SEPAY"), so staff could not take the cash.
+  const sepayWaiting = () => ({
+    id: 'pay_1',
+    orderId: 'ORDER1',
+    tableId: 'table-1',
+    provider: 'SEPAY',
+    amount: 25000,
+    status: PaymentStatus.WAITING_TRANSFER as PaymentStatus,
+    transactionId: 'sepay_ORDER1_1',
+    transferContent: 'PAY ORDER1-ABC',
+    metadata: { branchId: 'branch-a', vietQr: { qrImageUrl: 'qr' }, expiresAt: '2026-12-12T00:00:00Z' } as Record<string, any>,
+  });
+
+  function setup(existing: any) {
+    const { service, prisma } = makeService();
+    prisma.payment.findUnique.mockResolvedValue(existing);
+    // Like the database: each update builds on the row as the previous update left it.
+    let row = existing;
+    prisma.payment.update.mockImplementation(async ({ data }: any) => (row = { ...row, ...data }));
+    jest.spyOn(service as any, 'resolveOrderAmount').mockResolvedValue(25000);
+    jest.spyOn(service as any, 'getOnlineQr').mockReturnValue({ qrImageUrl: 'new-qr', htmlTag: '', accountName: '', accountNo: '', bankCode: '' });
+    const chat = jest.spyOn(service as any, 'sendChatPaymentMessage').mockResolvedValue(undefined);
+    jest.spyOn(service as any, 'buildResponse').mockImplementation((p: any) => ({ provider: p.provider, status: p.status, metadata: p.metadata }));
+    return { service, prisma, chat };
+  }
+
+  const dto = (provider: string) => ({ orderId: 'ORDER1', tableId: 'table-1', branchId: 'branch-a', provider, amount: 25000 }) as any;
+
+  it('switches an unpaid SePay payment to cash and drops the QR', async () => {
+    const { service, prisma, chat } = setup(sepayWaiting());
+
+    const result: any = await service.create(dto('CASH'));
+
+    expect(result).toMatchObject({ provider: 'CASH', status: PaymentStatus.WAITING_CASH });
+    const data = prisma.payment.update.mock.calls[0][0].data;
+    expect(data.metadata.vietQr).toBeUndefined();
+    expect(data.metadata.methodSwitches).toEqual([expect.objectContaining({ from: 'SEPAY', to: 'CASH' })]);
+    expect(chat).toHaveBeenCalledWith('table-1', expect.stringContaining('[PAYMENT_CASH_REQUEST]'));
+  });
+
+  it('switches an unpaid cash payment to SePay with a fresh QR', async () => {
+    const { service, prisma } = setup({ ...sepayWaiting(), provider: 'CASH', status: PaymentStatus.WAITING_CASH, metadata: {} });
+
+    const result: any = await service.create(dto('SEPAY'));
+
+    expect(result).toMatchObject({ provider: 'SEPAY', status: PaymentStatus.WAITING_TRANSFER });
+    expect(prisma.payment.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ transferContent: expect.stringMatching(/^PAY ORDER1-/) }) }),
+    );
+  });
+
+  it('refuses to switch a paid order', async () => {
+    const { service, prisma } = setup({ ...sepayWaiting(), status: PaymentStatus.PAID });
+
+    await expect(service.create(dto('CASH'))).rejects.toThrow('Đơn này đã thanh toán bằng SePay, không đổi phương thức được');
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to switch to cash once part of the transfer arrived', async () => {
+    const { service, prisma } = setup({ ...sepayWaiting(), metadata: { amountReceived: 10000, underpaid: true } });
+
+    await expect(service.create(dto('CASH'))).rejects.toThrow(/10\.000/);
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('PaymentService.handleWebhook after a switch from SePay to cash', () => {
+  const API_KEY = 'test-ipn-key-0123456789'; // gitleaks:allow (fake key used only by this test)
+  const headers = { authorization: `Apikey ${API_KEY}` };
+  const transfer = { id: 77, transferType: 'in', transferAmount: 25000, content: 'PAY ORDER1-ABC' };
+  const switchedToCash = (status: PaymentStatus) => ({
+    id: 'pay_1',
+    orderId: 'ORDER1',
+    provider: 'CASH',
+    amount: 25000,
+    status,
+    transactionId: 'sepay_ORDER1_1',
+    transferContent: 'PAY ORDER1-ABC',
+    metadata: { methodSwitches: [{ from: 'SEPAY', to: 'CASH', at: '2026-12-12T00:00:00Z' }] } as Record<string, any>,
+  });
+
+  function setup(payment: any) {
+    const { service, prisma } = makeService({ SEPAY_IPN_AUTH_TYPE: 'apikey', SEPAY_IPN_API_KEY: API_KEY });
+    jest.spyOn(service as any, 'resolvePaymentFromSepayPayload').mockResolvedValue(payment);
+    prisma.payment.update.mockImplementation(async ({ data }: any) => ({ ...payment, ...data }));
+    const update = jest
+      .spyOn(service as any, 'updatePaymentStatus')
+      .mockImplementation(async (id: any, status: any) => ({ id, status }));
+    return { service, prisma, update };
+  }
+
+  it('takes the transfer if the cash was not collected yet', async () => {
+    const { service, prisma, update } = setup(switchedToCash(PaymentStatus.WAITING_CASH));
+
+    const result: any = await service.handleWebhook(transfer, headers);
+
+    expect(prisma.payment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ provider: 'SEPAY', status: PaymentStatus.WAITING_TRANSFER }) }),
+    );
+    expect(update).toHaveBeenCalledWith('pay_1', PaymentStatus.PAID, '77', expect.objectContaining({ amountReceived: 25000 }));
+    expect(result.newStatus).toBe(PaymentStatus.PAID);
+  });
+
+  it('records a transfer that arrives after the cash was collected, for a refund', async () => {
+    const { service, prisma, update } = setup(switchedToCash(PaymentStatus.PAID));
+
+    const result: any = await service.handleWebhook(transfer, headers);
+
+    expect(result).toMatchObject({ ignored: true, reason: 'paid-in-cash-refund-needed' });
+    expect(prisma.payment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { metadata: expect.objectContaining({ refundNeeded: true, transfersAfterCash: { '77': 25000 } }) },
+      }),
+    );
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a transfer for a cash payment that never used SePay', async () => {
+    const { service, update } = setup({ ...switchedToCash(PaymentStatus.WAITING_CASH), metadata: {} });
+
+    await expect(service.handleWebhook(transfer, headers)).rejects.toBeInstanceOf(BadRequestException);
+    expect(update).not.toHaveBeenCalled();
+  });
+});
