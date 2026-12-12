@@ -276,6 +276,41 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
         tableId: session.tableId,
         preview: content.slice(0, 120),
       });
+      await this.notifyStaffOfCustomerMessage(session, message);
+    }
+  }
+
+  /**
+   * Turns a customer chat message into a staff notification (bell list + sound),
+   * so staff see it on any page. Messages that table-service sends for the
+   * "call staff" button start with [CALL_STAFF] and become CALL_STAFF alerts.
+   * Never throws: a failed notification must not fail the message itself.
+   */
+  async notifyStaffOfCustomerMessage(
+    session: { id: string; branchId: string; tableId: string },
+    message: { id: string; senderName?: string | null; content?: string | null },
+  ) {
+    const raw = String(message?.content || '').trim();
+    const isCallStaff = raw.startsWith('[CALL_STAFF]');
+    const text = isCallStaff ? raw.slice('[CALL_STAFF]'.length).trim() || 'Khách đang cần hỗ trợ' : raw;
+    if (!text || !session?.branchId) return;
+
+    const preview = text.length > 120 ? `${text.slice(0, 117)}...` : text;
+    const sender = String(message?.senderName || '').trim();
+    const type = isCallStaff ? 'CALL_STAFF' : 'CHAT_MESSAGE';
+    try {
+      await this.notificationRouter.dispatch({
+        id: `${type}:${message.id}`,
+        type,
+        title: isCallStaff ? 'Khách gọi phục vụ' : 'Tin nhắn khách',
+        message: sender ? `${sender}: ${preview}` : preview,
+        branchId: session.branchId,
+        tableId: session.tableId,
+        chatId: session.id,
+        messageId: message.id,
+      });
+    } catch (error) {
+      this.logger.warn(`Không gửi được thông báo tin nhắn khách ${message?.id}: ${String((error as Error)?.message || error)}`);
     }
   }
 
