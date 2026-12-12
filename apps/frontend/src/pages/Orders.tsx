@@ -406,9 +406,17 @@ export default function Orders() {
     openPrintWindow(`Invoice-${maDonHangNgan(order.id)}`, html)
   }
 
+  // The method can change until money has arrived: once paid, or once a SePay transfer came in, it stays.
+  const paymentMethodLocked = () =>
+    Boolean(
+      lockedProvider &&
+        createdPayment &&
+        (createdPayment.status === 'PAID' || Number(createdPayment.amountReceived || 0) > 0),
+    )
+
   const switchPaymentMethodByShortcut = () => {
     if (!payingOrder) return
-    if (lockedProvider) return
+    if (paymentMethodLocked()) return
     setSelectedMethod((prev) => (prev === 'CASH' ? 'SEPAY' : 'CASH'))
   }
 
@@ -1048,29 +1056,36 @@ export default function Orders() {
     setProcessingPayment(true)
     try {
       const existingPayment = await fetchExistingPayment(payingOrder.id)
-
-      if (existingPayment && existingPayment.provider !== selectedMethod) {
-        setCreatedPayment(existingPayment)
-        setSelectedMethod(existingPayment.provider)
-        toast.error(
-          tv(
-            `Đơn đã có phương thức ${phuongThucThanhToan(existingPayment.provider)}. Không thể đổi sang ${phuongThucThanhToan(selectedMethod)}.`,
-            `Order already uses ${phuongThucThanhToan(existingPayment.provider)}. Cannot switch to ${phuongThucThanhToan(selectedMethod)}.`,
-          ),
-        )
-        return
-      }
+      // An unpaid payment can change method (e.g. the customer's account is short, so they pay cash instead).
+      // payment-service refuses the switch once the order is paid or a transfer has arrived.
+      const switchingMethod = Boolean(existingPayment && existingPayment.provider !== selectedMethod)
 
       let payment = existingPayment
-      if (!payment) {
-        const { data } = await api.post('/v1/payments', {
-          orderId: payingOrder.id,
-          amount: payingOrder.totalAmount,
-          provider: selectedMethod,
-          tableId: payingOrder.tableId,
-          branchId: selectedBranchId || undefined,
-        })
-        payment = data as PaymentApi
+      if (!payment || switchingMethod) {
+        try {
+          const { data } = await api.post('/v1/payments', {
+            orderId: payingOrder.id,
+            amount: payingOrder.totalAmount,
+            provider: selectedMethod,
+            tableId: payingOrder.tableId,
+            branchId: selectedBranchId || undefined,
+          })
+          payment = data as PaymentApi
+        } catch (error) {
+          if (existingPayment) {
+            setCreatedPayment(existingPayment)
+            setSelectedMethod(existingPayment.provider)
+          }
+          throw error
+        }
+        if (switchingMethod && existingPayment) {
+          toast.success(
+            tv(
+              `Đã đổi từ ${phuongThucThanhToan(existingPayment.provider)} sang ${phuongThucThanhToan(selectedMethod)}`,
+              `Switched from ${phuongThucThanhToan(existingPayment.provider)} to ${phuongThucThanhToan(selectedMethod)}`,
+            ),
+          )
+        }
       }
 
       if (!payment) {
@@ -1489,7 +1504,7 @@ export default function Orders() {
                   className={`min-h-11 rounded-xl border px-3 py-2 text-sm ${
                     selectedMethod === method ? 'border-amber-500 bg-amber-50' : 'border-amber-100'
                   }`}
-                  disabled={Boolean(lockedProvider && lockedProvider !== method)}
+                  disabled={paymentMethodLocked() && lockedProvider !== method}
                   onClick={() => setSelectedMethod(method)}
                 >
                   {phuongThucThanhToan(method)}
@@ -1497,9 +1512,16 @@ export default function Orders() {
               ))}
             </div>
 
-            {lockedProvider && (
+            {lockedProvider && paymentMethodLocked() && (
               <p className="mt-2 text-xs text-amber-700">
-                Đơn này đã có phương thức thanh toán: <span className="font-semibold">{phuongThucThanhToan(lockedProvider)}</span>. Không thể đổi phương thức.
+                Đơn này đã nhận tiền qua <span className="font-semibold">{phuongThucThanhToan(lockedProvider)}</span>. Không thể đổi phương thức.
+              </p>
+            )}
+            {lockedProvider && !paymentMethodLocked() && selectedMethod !== lockedProvider && (
+              <p className="mt-2 text-xs text-amber-700">
+                Khách chưa trả tiền. Bấm xác nhận để đổi từ{' '}
+                <span className="font-semibold">{phuongThucThanhToan(lockedProvider)}</span> sang{' '}
+                <span className="font-semibold">{phuongThucThanhToan(selectedMethod)}</span>.
               </p>
             )}
 
