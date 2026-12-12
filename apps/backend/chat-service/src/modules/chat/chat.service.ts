@@ -317,7 +317,7 @@ export class ChatService {
     orderId?: string;
     createdAt?: string;
   }) {
-    const importantTypes = new Set(['ORDER_NEW', 'CALL_STAFF', 'LOW_STOCK', 'PAYMENT_SUCCESS']);
+    const importantTypes = new Set(['ORDER_NEW', 'CALL_STAFF', 'CHAT_MESSAGE', 'LOW_STOCK', 'PAYMENT_SUCCESS']);
     const type = String(payload.type || '').trim().toUpperCase();
     const branchId = String(payload.branchId || '').trim();
     if (!importantTypes.has(type) || !branchId) {

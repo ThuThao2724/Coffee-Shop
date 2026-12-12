@@ -56,3 +56,26 @@ export function disconnectSocket() {
     socket = null
   }
 }
+
+/**
+ * A separate connection used only by the staff alert listener in the layout.
+ * Pages call disconnectSocket() on unmount, which would also drop a listener
+ * attached to the shared socket, so the alerts keep their own connection.
+ */
+export function createStaffAlertSocket(): Socket {
+  const token = readSessionToken()
+  return io(`${WS_URL}/chat`, {
+    transports: ['polling', 'websocket'],
+    upgrade: true,
+    rememberUpgrade: false,
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 800,
+    reconnectionDelayMax: 5000,
+    randomizationFactor: 0.4,
+    timeout: 10000,
+    autoConnect: false,
+    auth: token ? { token } : undefined,
+    query: token ? { access_token: token } : undefined,
+  })
+}
