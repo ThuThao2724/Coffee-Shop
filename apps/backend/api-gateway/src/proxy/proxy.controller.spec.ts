@@ -320,3 +320,49 @@ describe('ProxyController manual transfer confirmation', () => {
     expect(['forbidden', 'unauthorized']).toContain(confirmTransfer());
   });
 });
+
+describe('ProxyController customer order history', () => {
+  let controller: ProxyController;
+  const configServiceMock = {
+    get: jest.fn((key: string) => (key === 'JWT_SECRET' ? 'test-secret-that-has-at-least-32-characters' : undefined)),
+  } as unknown as ConfigService;
+  const jwtServiceMock = { verify: jest.fn() } as unknown as JwtService;
+
+  const readHistory = (role?: string, path = '/api/orders/history') => {
+    if (role) (jwtServiceMock.verify as any).mockReturnValue({ sub: 'cust-1', role, branchId: '' });
+    const req = {
+      method: 'GET',
+      url: `${path}?phone=0909000000`,
+      path,
+      query: { phone: '0909000000' },
+      headers: role ? { authorization: 'Bearer token' } : {},
+    } as any;
+    try {
+      (controller as any).authorizeRequest(req);
+      return 'allowed';
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'forbidden';
+      if (error instanceof UnauthorizedException) return 'unauthorized';
+      return String(error);
+    }
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    controller = new ProxyController(configServiceMock, jwtServiceMock);
+  });
+
+  it('refuses an anonymous caller, whatever phone or email the query names', () => {
+    expect(readHistory()).toBe('unauthorized');
+    expect(readHistory(undefined, '/api/Orders/History')).toBe('unauthorized');
+  });
+
+  it('lets a signed-in customer read their own history', () => {
+    expect(readHistory('CUSTOMER')).toBe('allowed');
+  });
+
+  it('is not a staff lookup of customers', () => {
+    expect(readHistory('WAITER')).toBe('forbidden');
+    expect(readHistory('MANAGER')).toBe('forbidden');
+  });
+});
