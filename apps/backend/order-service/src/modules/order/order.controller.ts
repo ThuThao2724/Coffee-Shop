@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Put, Patch, Delete, Body, Param, Query, UsePipes, ValidationPipe, HttpCode, HttpStatus, Headers, BadRequestException, ForbiddenException, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { timingSafeEqual } from 'crypto';
 import { OrderService } from './order.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
@@ -403,19 +404,43 @@ export class OrderController {
     return this.orderService.transferOrMergeTables(dto);
   }
 
+  /**
+   * A customer's own order history. Through the gateway only a customer token gets here, and the
+   * customer is the token's user id (x-actor-user-id), never the query: the query used to pick the
+   * customer, so anyone could read another customer's orders, name, phone and email by phone number.
+   * user-service calls in directly with the internal service token for a customer it has already
+   * authenticated, and names that customer with ?customerId=.
+   */
   @Get('history')
   getCustomerHistory(
+    @Headers('authorization') authorization?: string,
+    @Headers('x-actor-role') actorRole?: string,
+    @Headers('x-actor-user-id') actorUserId?: string,
     @Query('customerId') customerId?: string,
-    @Query('email') email?: string,
-    @Query('phone') phone?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.orderService.findCustomerHistory({
-      customerId,
-      email,
-      phone,
-      limit: limit ? Number(limit) : undefined,
-    });
+    const parsedLimit = limit ? Number(limit) : undefined;
+    if (this.isInternalServiceCall(authorization)) {
+      return this.orderService.findCustomerHistory({ customerId, limit: parsedLimit });
+    }
+
+    this.assertRoleAllowed(actorRole, ['CUSTOMER']);
+    const ownCustomerId = String(actorUserId || '').trim();
+    if (!ownCustomerId) {
+      throw new ForbiddenException('MISSING_ACTOR');
+    }
+    return this.orderService.findCustomerHistory({ customerId: ownCustomerId, limit: parsedLimit });
+  }
+
+  private isInternalServiceCall(authorization?: string) {
+    const expected = String(process.env.INTERNAL_SERVICE_TOKEN || '').trim();
+    const header = String(authorization || '');
+    if (!expected || !header.startsWith('Bearer ')) {
+      return false;
+    }
+    const given = Buffer.from(header.slice('Bearer '.length).trim());
+    const wanted = Buffer.from(expected);
+    return given.length === wanted.length && timingSafeEqual(given, wanted);
   }
 
   @Get('recommendations')
