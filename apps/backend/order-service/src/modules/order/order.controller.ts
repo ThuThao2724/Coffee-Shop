@@ -376,10 +376,11 @@ export class OrderController {
     @Query('branchId') branchId?: string,
     @Headers('x-actor-role') actorRole?: string,
     @Headers('x-actor-branch-id') actorBranchId?: string,
+    @Query('openOrSince') openOrSince?: string,
   ) {
     const role = this.assertRoleAllowed(actorRole, ['ADMIN', 'MANAGER', 'WAITER', 'BARISTA', 'STAFF']);
     this.assertBranchScope(role, actorBranchId, branchId || actorBranchId);
-    return this.orderService.findAll({ tableId, status, dateFrom, dateTo, branchId });
+    return this.orderService.findAll({ tableId, status, dateFrom, dateTo, branchId, openOrSince });
   }
 
   @Get('/branches/:branchId/orders')
