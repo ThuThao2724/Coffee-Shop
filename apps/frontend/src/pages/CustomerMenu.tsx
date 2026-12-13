@@ -1288,11 +1288,13 @@ export default function CustomerMenu() {
       const params: Record<string, string | number> = { limit: 6 }
       if (tableId) params.tableId = tableId
       if (qrBranchId) params.branchId = qrBranchId
-      if (customerSession?.id) params.customerId = customerSession.id
-      else if (customerSession?.phone) params.phone = customerSession.phone
-      else if (customerSession?.email) params.email = customerSession.email
 
-      const { data } = await api.get('/orders/recommendations', { params })
+      // Guests get popular items; a signed-in customer's token lets the server also use their own
+      // order history. No id, phone or email goes in the query.
+      const { data } = await api.get('/orders/recommendations', {
+        params,
+        headers: customerToken ? { Authorization: `Bearer ${customerToken}` } : undefined,
+      })
       const normalized = (Array.isArray(data) ? data : []).map((item: any) => ({
         ...item,
         name: normalizeVietnameseText(item.name),
@@ -1322,7 +1324,7 @@ export default function CustomerMenu() {
 
   useEffect(() => {
     loadRecommendations()
-  }, [tableId, qrBranchId, customerSession?.id, customerSession?.phone, customerSession?.email])
+  }, [tableId, qrBranchId, customerToken])
 
   useEffect(() => {
     const orderId = String(currentOrder?.id || '')
