@@ -443,19 +443,24 @@ export class OrderController {
     return given.length === wanted.length && timingSafeEqual(given, wanted);
   }
 
+  /**
+   * Menu suggestions for the QR menu. Anyone gets the popular items; only a signed-in customer also
+   * gets suggestions from their own past orders, and that customer is the token's user id
+   * (x-actor-role / x-actor-user-id, set by the gateway). The query used to pick the customer, so
+   * anyone could learn what a customer usually orders from their phone number.
+   */
   @Get('recommendations')
   getCustomerRecommendations(
-    @Query('customerId') customerId?: string,
-    @Query('email') email?: string,
-    @Query('phone') phone?: string,
+    @Headers('x-actor-role') actorRole?: string,
+    @Headers('x-actor-user-id') actorUserId?: string,
     @Query('branchId') branchId?: string,
     @Query('tableId') tableId?: string,
     @Query('limit') limit?: string,
   ) {
+    const isCustomer = this.normalizeRole(actorRole) === 'CUSTOMER';
+    const customerId = isCustomer ? String(actorUserId || '').trim() || undefined : undefined;
     return this.orderService.getCustomerRecommendations({
       customerId,
-      email,
-      phone,
       branchId,
       tableId,
       limit: limit ? Number(limit) : undefined,
