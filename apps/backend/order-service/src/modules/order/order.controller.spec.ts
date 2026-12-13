@@ -167,7 +167,7 @@ describe('OrderController', () => {
     controller.findAll('t1', 'PENDING', '2026-01-01', '2026-01-31', 'b1', 'MANAGER', 'b1');
     controller.hasActiveOrdersForTable('t1');
     controller.transferOrMergeTables(tableActionDto as any, 'WAITER');
-    controller.getCustomerHistory('c1', 'e@x.com', '0909', '5');
+    controller.getCustomerHistory(undefined, 'CUSTOMER', 'c1', 'someone-else', '5');
     controller.getCustomerRecommendations('c1', 'e@x.com', '0909', 'b1', 't1', '6');
     controller.findOne('o1');
     await controller.updateStatus('o1', statusDto as any, 'MANAGER', 'b1');
@@ -185,12 +185,7 @@ describe('OrderController', () => {
     });
     expect(orderService.hasActiveOrdersForTable).toHaveBeenCalledWith('t1');
     expect(orderService.transferOrMergeTables).toHaveBeenCalledWith(tableActionDto);
-    expect(orderService.findCustomerHistory).toHaveBeenCalledWith({
-      customerId: 'c1',
-      email: 'e@x.com',
-      phone: '0909',
-      limit: 5,
-    });
+    expect(orderService.findCustomerHistory).toHaveBeenCalledWith({ customerId: 'c1', limit: 5 });
     expect(orderService.getCustomerRecommendations).toHaveBeenCalledWith({
       customerId: 'c1',
       email: 'e@x.com',
@@ -258,6 +253,53 @@ describe('OrderController', () => {
       expect(forbidden(() => controller.transferOrMergeTables({} as any, 'CUSTOMER'))).toBe('FORBIDDEN_ROLE');
       expect(forbidden(() => controller.transferOrMergeTables({} as any, 'BARISTA'))).toBe('FORBIDDEN_ROLE');
       expect(orderService.transferOrMergeTables).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('customer order history', () => {
+    const INTERNAL = 'internal-token-for-tests';
+    let savedToken: string | undefined;
+
+    beforeAll(() => {
+      savedToken = process.env.INTERNAL_SERVICE_TOKEN;
+      process.env.INTERNAL_SERVICE_TOKEN = INTERNAL;
+    });
+    afterAll(() => {
+      if (savedToken === undefined) delete process.env.INTERNAL_SERVICE_TOKEN;
+      else process.env.INTERNAL_SERVICE_TOKEN = savedToken;
+    });
+
+    const errorOf = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return 'no error';
+    };
+
+    it('returns only the signed-in customer\'s orders, whatever customer the query names', () => {
+      controller.getCustomerHistory('Bearer customer-jwt', 'CUSTOMER', 'cust-1', 'cust-2', '10');
+      expect(orderService.findCustomerHistory).toHaveBeenCalledWith({ customerId: 'cust-1', limit: 10 });
+    });
+
+    it('refuses anonymous callers and staff, so nobody can look a customer up by id', () => {
+      expect(errorOf(() => controller.getCustomerHistory(undefined, undefined, undefined, 'cust-2'))).toBe('FORBIDDEN_ROLE');
+      expect(errorOf(() => controller.getCustomerHistory('Bearer staff-jwt', 'MANAGER', 'u1', 'cust-2'))).toBe('FORBIDDEN_ROLE');
+      expect(errorOf(() => controller.getCustomerHistory('Bearer x', 'CUSTOMER', '  ', 'cust-2'))).toBe('MISSING_ACTOR');
+      expect(orderService.findCustomerHistory).not.toHaveBeenCalled();
+    });
+
+    it('lets user-service ask for a customer it has authenticated, with the internal token', () => {
+      controller.getCustomerHistory(`Bearer ${INTERNAL}`, undefined, undefined, 'cust-2', '20');
+      expect(orderService.findCustomerHistory).toHaveBeenCalledWith({ customerId: 'cust-2', limit: 20 });
+    });
+
+    it('does not take a wrong or partial internal token for the real one', () => {
+      for (const header of [`Bearer ${INTERNAL}x`, `Bearer ${INTERNAL.slice(0, -1)}`, INTERNAL, 'Bearer ']) {
+        expect(errorOf(() => controller.getCustomerHistory(header, undefined, undefined, 'cust-2'))).toBe('FORBIDDEN_ROLE');
+      }
+      expect(orderService.findCustomerHistory).not.toHaveBeenCalled();
     });
   });
 });

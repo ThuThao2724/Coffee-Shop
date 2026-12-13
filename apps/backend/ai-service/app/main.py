@@ -5,7 +5,7 @@ import os
 import re
 import time
 from urllib import request as urlrequest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import wraps
@@ -1221,6 +1221,23 @@ def merge_recommendation_candidates(
     return ranked[:safe_limit]
 
 
+def latest_contiguous_run(days: list[date], min_len: int) -> tuple[int, int] | None:
+    """Indices [start, end) of the latest run of consecutive calendar days at least min_len long.
+
+    `days` is sorted ascending with no repeats. None when no run is long enough (e.g. a shop that
+    closes one day a week), and the caller then evaluates over the whole history.
+    """
+    end = len(days)
+    while end > 0:
+        start = end - 1
+        while start > 0 and (days[start] - days[start - 1]).days == 1:
+            start -= 1
+        if end - start >= min_len:
+            return start, end
+        end = start
+    return None
+
+
 def build_revenue_forecast_from_history(branch_id: str, days: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     history = historical_daily_revenue(branch_id, 180)
 
@@ -1281,10 +1298,19 @@ def build_revenue_forecast_from_history(branch_id: str, days: int) -> tuple[list
         result = forecast_df[["ds", "yhat", "yhat_lower", "yhat_upper"]].head(days).reset_index(drop=True)
 
         mape_value = None
-        holdout_size = max(3, int(len(df) * 0.2))
-        if len(df) >= MIN_POINTS + holdout_size:
-            train_df = df.iloc[:-holdout_size]
-            test_df = df.iloc[-holdout_size:]
+        evaluation: dict[str, Any] | None = None
+        # The MAPE holdout is the end of the latest run of consecutive days, not simply the last rows:
+        # a few isolated days after a long gap (e.g. a handful of pilot orders weeks after the history
+        # ends) used to make up the whole holdout and turned the MAPE into hundreds of percent.
+        # Every day still trains the forecast itself; only the evaluation window changes.
+        run = latest_contiguous_run([d.date() for d in df["ds"]], MIN_POINTS)
+        window = "latest-contiguous-run" if run else "all-history"
+        run_start, run_end = run if run else (0, len(df))
+        holdout_size = max(3, int((run_end - run_start) * 0.2))
+        holdout_start = run_end - holdout_size
+        if holdout_start >= MIN_POINTS:
+            train_df = df.iloc[:holdout_start]
+            test_df = df.iloc[holdout_start:run_end]
             eval_model = Prophet(
                 weekly_seasonality=True,
                 yearly_seasonality=len(train_df) >= 365,
@@ -1292,8 +1318,16 @@ def build_revenue_forecast_from_history(branch_id: str, days: int) -> tuple[list
                 seasonality_mode="multiplicative",
             )
             eval_model.fit(train_df[["ds", "y"]])
-            eval_future = eval_model.make_future_dataframe(periods=holdout_size, freq="D")
-            eval_forecast = eval_model.predict(eval_future).tail(holdout_size).reset_index(drop=True)
+            # Predict exactly the held-out dates (a run of calendar days after the train set would
+            # misalign with them whenever the history has gaps).
+            eval_forecast = eval_model.predict(test_df[["ds"]]).reset_index(drop=True)
+            evaluation = {
+                "window": window,
+                "from": test_df["ds"].iloc[0].date().isoformat(),
+                "to": test_df["ds"].iloc[-1].date().isoformat(),
+                "days": int(len(test_df)),
+                "excludedTrailingDays": int(len(df) - run_end),
+            }
             actual = test_df["y"].to_numpy()
             predicted = eval_forecast["yhat"].to_numpy()
             nonzero_mask = actual != 0
@@ -1321,6 +1355,7 @@ def build_revenue_forecast_from_history(branch_id: str, days: int) -> tuple[list
             "source": "prophet",
             "historyDays": len(df),
             "mape": round(mape_value, 2) if mape_value is not None else None,
+            "evaluation": evaluation,
         }
         return points, metadata
 

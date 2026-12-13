@@ -412,6 +412,14 @@ export class ProxyController {
       return;
     }
 
+    // A customer's own order history. order-service scopes it to the token's user id; it used to be
+    // public and keyed by a phone, email or customer id in the query, so anyone could read the
+    // orders (with name, phone and email) of any customer whose phone number they knew.
+    if (method === 'GET' && path === '/api/orders/history') {
+      this.requireRoles(req, ['CUSTOMER']);
+      return;
+    }
+
     // Staff dashboard orders list: customer flow only needs plain tableId query
     if (method === 'GET' && path === '/api/orders') {
       const hasTableId = this.hasQueryValue(req, 'tableId');
