@@ -168,7 +168,7 @@ describe('OrderController', () => {
     controller.hasActiveOrdersForTable('t1');
     controller.transferOrMergeTables(tableActionDto as any, 'WAITER');
     controller.getCustomerHistory(undefined, 'CUSTOMER', 'c1', 'someone-else', '5');
-    controller.getCustomerRecommendations('c1', 'e@x.com', '0909', 'b1', 't1', '6');
+    controller.getCustomerRecommendations('CUSTOMER', 'c1', 'b1', 't1', '6');
     controller.findOne('o1');
     await controller.updateStatus('o1', statusDto as any, 'MANAGER', 'b1');
     await controller.updateItems('o1', staffItemsDto as any, 'WAITER', 'b1');
@@ -188,8 +188,6 @@ describe('OrderController', () => {
     expect(orderService.findCustomerHistory).toHaveBeenCalledWith({ customerId: 'c1', limit: 5 });
     expect(orderService.getCustomerRecommendations).toHaveBeenCalledWith({
       customerId: 'c1',
-      email: 'e@x.com',
-      phone: '0909',
       branchId: 'b1',
       tableId: 't1',
       limit: 6,
@@ -300,6 +298,30 @@ describe('OrderController', () => {
         expect(errorOf(() => controller.getCustomerHistory(header, undefined, undefined, 'cust-2'))).toBe('FORBIDDEN_ROLE');
       }
       expect(orderService.findCustomerHistory).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('menu recommendations', () => {
+    it('uses the signed-in customer\'s own history', () => {
+      controller.getCustomerRecommendations('customer', ' cust-1 ', 'b1', 't1', '6');
+      expect(orderService.getCustomerRecommendations).toHaveBeenCalledWith({
+        customerId: 'cust-1',
+        branchId: 'b1',
+        tableId: 't1',
+        limit: 6,
+      });
+    });
+
+    it('gives guests and staff popular items only, with no customer to look up', () => {
+      controller.getCustomerRecommendations(undefined, undefined, 'b1', 't1');
+      controller.getCustomerRecommendations('MANAGER', 'u1', 'b1', 't1');
+      controller.getCustomerRecommendations('CUSTOMER', '  ', 'b1', 't1');
+      for (const call of orderService.getCustomerRecommendations.mock.calls) {
+        expect(call[0].customerId).toBeUndefined();
+        expect(call[0]).not.toHaveProperty('email');
+        expect(call[0]).not.toHaveProperty('phone');
+      }
+      expect(orderService.getCustomerRecommendations).toHaveBeenCalledTimes(3);
     });
   });
 });
