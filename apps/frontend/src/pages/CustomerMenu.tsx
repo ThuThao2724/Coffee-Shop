@@ -1244,23 +1244,22 @@ export default function CustomerMenu() {
     return payload.offers || []
   }
 
-  const fetchCustomerOrderHistory = async (user: CustomerSession) => {
-    const params: Record<string, string | number> = { limit: 10 }
-    if (user.id) params.customerId = user.id
-    else if (user.phone) params.phone = user.phone
-    else if (user.email) params.email = user.email
-
-    const { data } = await api.get('/orders/history', { params })
+  // The server picks the customer from the token, so no id, phone or email goes in the query.
+  const fetchCustomerOrderHistory = async (token: string) => {
+    const { data } = await api.get('/orders/history', {
+      headers: { Authorization: `Bearer ${token}` },
+      params: { limit: 10 },
+    })
     return Array.isArray(data) ? (data as OrderStatusResponse[]) : []
   }
 
-  const loadCustomerData = async (token: string, baseUser: CustomerSession) => {
+  const loadCustomerData = async (token: string) => {
     setLoadingCustomerData(true)
     try {
       const [profile, offers, history] = await Promise.all([
         fetchCustomerProfile(token),
         fetchCustomerOffers(token),
-        fetchCustomerOrderHistory(baseUser),
+        fetchCustomerOrderHistory(token),
       ])
       saveCustomerSession(token, profile)
       setCustomerOffers(offers)
@@ -1318,7 +1317,7 @@ export default function CustomerMenu() {
 
   useEffect(() => {
     if (!customerToken || !customerSession?.id) return
-    loadCustomerData(customerToken, customerSession)
+    loadCustomerData(customerToken)
   }, [customerToken])
 
   useEffect(() => {
@@ -1339,7 +1338,7 @@ export default function CustomerMenu() {
       syncedCompletedOrderIdRef.current !== orderId
     ) {
       syncedCompletedOrderIdRef.current = orderId
-      loadCustomerData(customerToken, customerSession)
+      loadCustomerData(customerToken)
     }
 
     previousOrderStatusRef.current = currentStatus
@@ -1408,7 +1407,7 @@ export default function CustomerMenu() {
       setAuthPassword('')
       setAuthOtp('')
       toast.success('Đăng nhập thành công')
-      await loadCustomerData(data.accessToken, data.user)
+      await loadCustomerData(data.accessToken)
     } catch (error: any) {
       const message = String(error.response?.data?.message || '')
       if (message.includes('WEAK_PASSWORD')) {
@@ -2506,7 +2505,7 @@ export default function CustomerMenu() {
         fetchOrderStatus(newOrderId)
         fetchPaymentStatus(newOrderId)
         if (customerToken && customerSession) {
-          loadCustomerData(customerToken, customerSession)
+          loadCustomerData(customerToken)
         }
       }
 
@@ -3725,7 +3724,7 @@ export default function CustomerMenu() {
                 type="button"
                 onClick={() => {
                   if (customerToken && customerSession) {
-                    loadCustomerData(customerToken, customerSession)
+                    loadCustomerData(customerToken)
                   }
                 }}
                 className="rounded border border-sky-200 px-2 py-1 font-medium text-sky-700"
