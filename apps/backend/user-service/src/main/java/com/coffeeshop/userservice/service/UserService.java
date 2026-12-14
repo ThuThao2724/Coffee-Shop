@@ -159,7 +159,7 @@ public class UserService {
     @Value("${app.google-oauth-callback-url:https://app.httpscoffee-demo.buzz/api/auth/google/callback}")
     private String googleOauthCallbackUrl;
     // Phone numbers whose OTP is returned to the page instead of being sent (no SMS provider is wired up).
-    // Only these numbers: returning the code for any number would let anyone sign in as any customer.
+    // "*" means every number: demo only, since anyone who knows a customer's number can then sign in as them.
     @Value("${app.otp.demo-phones:}")
     private String otpDemoPhones;
     private final Map<String, OtpEntry> otpStore = new ConcurrentHashMap<>();
@@ -326,7 +326,7 @@ public class UserService {
             return false;
         }
         for (String demoPhone : otpDemoPhones.split(",")) {
-            if (phone.equals(normalizePhone(demoPhone))) {
+            if ("*".equals(demoPhone.trim()) || phone.equals(normalizePhone(demoPhone))) {
                 return true;
             }
         }
