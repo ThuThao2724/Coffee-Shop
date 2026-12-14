@@ -3,6 +3,7 @@ import toast from 'react-hot-toast'
 import { useNavigate } from 'react-router'
 import Button from '@/components/ui/Button'
 import api from '@/utils/api'
+import { localDayBoundaryIso, todayDateInput } from '@/utils/orderQuery'
 import { PaymentMethod } from '@/types'
 import { useI18n } from '@/utils/i18n'
 import { maDonHangNgan, phuongThucThanhToan, trangThaiDonHang, trangThaiThanhToan, vaiTroNhanVien } from '@/utils/display'
@@ -259,7 +260,8 @@ export default function Orders() {
   const [orders, setOrders] = useState<OrderApi[]>([])
   const [selectedStatus, setSelectedStatus] = useState<'ALL' | OrderApi['status']>('ALL')
   const [filterTableId, setFilterTableId] = useState('ALL')
-  const [dateFrom, setDateFrom] = useState('')
+  // Today by default: the whole history of a branch is ~10k orders and slow to load.
+  const [dateFrom, setDateFrom] = useState(() => todayDateInput())
   const [dateTo, setDateTo] = useState('')
   const [selectedTableId, setSelectedTableId] = useState('')
   const [cart, setCart] = useState<Record<string, number>>({})
@@ -449,10 +451,10 @@ export default function Orders() {
         params.tableId = filterTableId
       }
       if (dateFrom) {
-        params.dateFrom = `${dateFrom}T00:00:00.000Z`
+        params.dateFrom = localDayBoundaryIso(dateFrom, 'start')
       }
       if (dateTo) {
-        params.dateTo = `${dateTo}T23:59:59.999Z`
+        params.dateTo = localDayBoundaryIso(dateTo, 'end')
       }
       if (selectedBranchId) {
         params.branchId = selectedBranchId
@@ -1240,7 +1242,7 @@ export default function Orders() {
   const resetFilters = () => {
     setSelectedStatus('ALL')
     setFilterTableId('ALL')
-    setDateFrom('')
+    setDateFrom(todayDateInput())
     setDateTo('')
   }
 

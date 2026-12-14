@@ -366,3 +366,43 @@ describe('ProxyController customer order history', () => {
     expect(readHistory('MANAGER')).toBe('forbidden');
   });
 });
+
+describe('ProxyController staff order list', () => {
+  let controller: ProxyController;
+  const configServiceMock = {
+    get: jest.fn((key: string) => (key === 'JWT_SECRET' ? 'test-secret-that-has-at-least-32-characters' : undefined)),
+  } as unknown as ConfigService;
+  const jwtServiceMock = { verify: jest.fn() } as unknown as JwtService;
+
+  const listOrders = (query: Record<string, string>, role?: string) => {
+    if (role) (jwtServiceMock.verify as any).mockReturnValue({ sub: 'user-1', role, branchId: 'b1' });
+    const path = '/api/orders';
+    const req = {
+      method: 'GET',
+      url: `${path}?${new URLSearchParams(query).toString()}`,
+      path,
+      query,
+      headers: role ? { authorization: 'Bearer token' } : {},
+    } as any;
+    try {
+      (controller as any).authorizeRequest(req);
+      return 'allowed';
+    } catch (error) {
+      if (error instanceof ForbiddenException) return 'forbidden';
+      if (error instanceof UnauthorizedException) return 'unauthorized';
+      return String(error);
+    }
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    controller = new ProxyController(configServiceMock, jwtServiceMock);
+  });
+
+  it('treats openOrSince as a staff filter, even next to a table id', () => {
+    const query = { tableId: 't1', openOrSince: '2026-12-12T17:00:00.000Z' };
+    expect(listOrders(query)).toBe('unauthorized');
+    expect(listOrders(query, 'CUSTOMER')).toBe('forbidden');
+    expect(listOrders(query, 'WAITER')).toBe('allowed');
+  });
+});
