@@ -1633,12 +1633,129 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
     return settled;
   }
 
+  private paymentMetadata(payment: { metadata?: unknown }): Record<string, any> {
+    const metadata = payment?.metadata;
+    return metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? { ...(metadata as Record<string, any>) } : {};
+  }
+
+  /**
+   * Lets a customer change their mind before paying, e.g. switch to cash after finding the bank account short.
+   * Refused once the order is paid or any transfer has arrived: that money must be settled on the same method.
+   * Switching away from SePay keeps the transfer content, so a transfer the customer still sends is matched.
+   */
+  private async switchPaymentProvider(
+    existing: any,
+    provider: SupportedProvider,
+    context: { branchId: string | null; customerName?: string; tableId?: string },
+  ) {
+    if (existing.status === PaymentStatus.PAID) {
+      throw new BadRequestException(
+        `Đơn này đã thanh toán bằng ${existing.provider === 'CASH' ? 'tiền mặt' : 'SePay'}, không đổi phương thức được`,
+      );
+    }
+    const metadata = this.paymentMetadata(existing);
+    const transferred = Math.round(Number(metadata.amountReceived || 0));
+    if (existing.provider === 'SEPAY' && transferred > 0) {
+      throw new BadRequestException(
+        `Khách đã chuyển khoản ${transferred.toLocaleString('vi-VN')}đ cho đơn này. Hãy thu phần còn thiếu qua mã QR, không đổi sang tiền mặt được`,
+      );
+    }
+
+    const now = new Date().toISOString();
+    const methodSwitches = [
+      ...(Array.isArray(metadata.methodSwitches) ? metadata.methodSwitches : []),
+      { from: existing.provider, to: provider, at: now },
+    ];
+    const nextMetadata: Record<string, any> = {
+      ...metadata,
+      branchId: context.branchId ?? metadata.branchId ?? null,
+      ...(context.customerName ? { customerName: context.customerName } : {}),
+      methodSwitches,
+    };
+    let amount = existing.amount;
+    if (provider === 'CASH') {
+      // The SePay QR no longer applies; the transfer content column stays for matching a late transfer.
+      delete nextMetadata.vietQr;
+      delete nextMetadata.expiresAt;
+      nextMetadata.requestedAt = now;
+      amount = await this.resolveOrderAmount(existing.orderId);
+    }
+
+    const updated = await this.prisma.payment.update({
+      where: { id: existing.id },
+      data: {
+        provider,
+        amount,
+        status: provider === 'CASH' ? PaymentStatus.WAITING_CASH : PaymentStatus.WAITING_TRANSFER,
+        ...(context.tableId ? { tableId: context.tableId } : {}),
+        metadata: nextMetadata,
+      },
+    });
+    this.logger.log(`Payment ${existing.id} for order ${existing.orderId} switched ${existing.provider} -> ${provider}`);
+
+    if (provider === 'CASH') {
+      await this.sendChatPaymentMessage(
+        updated.tableId || '',
+        `[PAYMENT_CASH_REQUEST] Khach doi sang thanh toan tien mat cho don ${existing.orderId}.`,
+      );
+    }
+    return updated;
+  }
+
+  /**
+   * A customer who switched from SePay to cash may still send the transfer. That money must not be dropped:
+   * while the cash is not collected yet, the payment goes back to SePay and the transfer counts as usual;
+   * once the cash is collected, the transfer is recorded as needing a refund. Returns null when it was recorded.
+   */
+  private async acceptTransferAfterSwitch(payment: any, payload: Record<string, any>) {
+    const metadata = this.paymentMetadata(payment);
+    const switches = Array.isArray(metadata.methodSwitches) ? metadata.methodSwitches : [];
+    if (!switches.some((entry: any) => entry?.from === 'SEPAY')) {
+      throw new BadRequestException(`Order ${payment.orderId} is not using SEPAY`);
+    }
+
+    const now = new Date().toISOString();
+    if (payment.status === PaymentStatus.PAID) {
+      const rawAmount = Number(payload.transferAmount ?? payload.amount ?? 0);
+      const amount = Number.isFinite(rawAmount) ? Math.round(rawAmount) : 0;
+      const key = String(payload.id || payload.transaction_id || payload.referenceCode || '').trim() || `noid_${amount}_${now}`;
+      await this.prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          metadata: {
+            ...metadata,
+            refundNeeded: true,
+            transfersAfterCash: { ...(metadata.transfersAfterCash || {}), [key]: amount },
+          },
+        },
+      });
+      this.logger.warn(
+        `Order ${payment.orderId} was paid in cash, then a SePay transfer of ${amount} arrived (${key}): refund needed`,
+      );
+      return null;
+    }
+
+    const switched = await this.prisma.payment.update({
+      where: { id: payment.id },
+      data: {
+        provider: 'SEPAY',
+        status: PaymentStatus.WAITING_TRANSFER,
+        metadata: {
+          ...metadata,
+          methodSwitches: [...switches, { from: payment.provider, to: 'SEPAY', at: now, reason: 'transfer-received' }],
+        },
+      },
+    });
+    this.logger.warn(`Order ${payment.orderId} switched to cash but a SePay transfer arrived: back to SePay`);
+    return switched;
+  }
+
   async create(createPaymentDto: CreatePaymentDto) {
     const { orderId, tableId, customerName } = createPaymentDto;
     const branchId = String(createPaymentDto.branchId || '').trim() || null;
     const provider = this.normalizeProvider(createPaymentDto.provider);
 
-    const existing = await this.prisma.payment.findUnique({
+    let existing = await this.prisma.payment.findUnique({
       where: { orderId },
     });
 
@@ -1656,9 +1773,11 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
 
     if (existing) {
       if (existing.provider !== provider) {
-        throw new BadRequestException(
-          `Order ${orderId} already has payment method ${existing.provider}. Cannot switch to ${provider}.`,
-        );
+        existing = await this.switchPaymentProvider(existing, provider, { branchId, customerName, tableId });
+        if (provider === 'CASH') {
+          return this.buildResponse(existing);
+        }
+        // Switching to SePay continues below, which makes a fresh QR for the order total.
       }
       if (provider === 'SEPAY' && existing.status !== PaymentStatus.PAID) {
         const amount = await this.resolveOrderAmount(orderId, createPaymentDto.amount);
@@ -1884,13 +2003,19 @@ export class PaymentService implements OnModuleInit, OnModuleDestroy {
         return { success: true, ignored: true, reason: 'unsupported-transfer-type' };
       }
 
-      const payment = await this.resolvePaymentFromSepayPayload(payload);
+      let payment = await this.resolvePaymentFromSepayPayload(payload);
       if (!payment) {
         return { success: true, ignored: true, reason: 'payment-not-found' };
       }
 
       if (payment.provider !== 'SEPAY') {
-        throw new BadRequestException(`Order ${payment.orderId} is not using SEPAY`);
+        if (mappedStatus !== PaymentStatus.PAID) {
+          throw new BadRequestException(`Order ${payment.orderId} is not using SEPAY`);
+        }
+        payment = await this.acceptTransferAfterSwitch(payment, payload);
+        if (!payment) {
+          return { success: true, ignored: true, reason: 'paid-in-cash-refund-needed' };
+        }
       }
 
       const transactionId =
