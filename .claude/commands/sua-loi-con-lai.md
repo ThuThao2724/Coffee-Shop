@@ -111,6 +111,34 @@ S1 (khóa bí mật mặc định công khai): **đã xong**, PR #13.
 
 ---
 
+## Đợt E — Lỗi phát hiện khi chạy trên VPS (2026-12-11)
+
+Từ 2026-12-10, hệ thống chạy trên VPS `https://160-250-181-102.sslip.io` (`ssh coffee-vps`, `/opt/coffee-shop`).
+
+### S12. Tạo/sửa món có danh mục luôn lỗi "Danh muc nay chi ap dung cho chi nhanh cu the": **đã sửa trên nhánh `fix/order-menu-category-and-prepaid`, chờ PR**
+
+- **Bằng chứng:** cả 5 danh mục đều có `branchId` (Trung Tâm). `createMenuItemForAdmin` và `updateMenuItemForAdmin` gọi `resolveCategory(dto.categoryId, undefined)`, nên mọi danh mục của chi nhánh đều bị từ chối. `POST /api/orders/admin/menu/items` với danh mục Yogurt, chi nhánh Trung Tâm → `400`.
+- **Đã sửa:** truyền chi nhánh của món vào `resolveCategory`; khi sửa món chỉ kiểm tra lại danh mục nếu danh mục thật sự đổi.
+- **Kiểm chứng:** cùng request → `201`; danh mục Trung Tâm cho món Riverside vẫn `400`; sửa món ở chế độ "Tất cả chi nhánh" mà không đổi danh mục → `200`.
+
+### S13. Đơn khách trả trước bằng SePay kẹt ở `PENDING`, bếp không thấy: **đã sửa trên nhánh `fix/order-menu-category-and-prepaid`, chờ PR**
+
+- **Bằng chứng:** log payment-service `Cannot complete paid order …: 400 INVALID_STATUS_TRANSITION: PENDING -> COMPLETED`. Trang Đơn hàng xếp đơn đã trả tiền vào cột "hoàn tất", màn hình bếp chỉ lấy `CONFIRMED/PREPARING/READY`, nên đơn không ai làm.
+- **Đã sửa:** `confirmOrderPayment`: `PENDING` → `CONFIRMED`, `READY` → `COMPLETED`, `CONFIRMED/PREPARING` giữ nguyên, `CANCELLED` → `ORDER_CANCELLED`. Trang Đơn hàng xếp cột theo trạng thái đơn, thẻ đơn hiện "Đã thanh toán · SePay" và nút **Hoàn tất** cho đơn đã trả tiền đang `READY`.
+- **Kiểm chứng:** đơn TEST: `PENDING` → gọi `/payment` → `CONFIRMED` (trước: `400`) → có trong danh sách bếp → `READY` → `COMPLETED`, bàn về `AVAILABLE`. Dữ liệu TEST đã xóa.
+
+### S14. Chi nhánh Riverside không có danh mục nào
+
+- **Bằng chứng:** `orderdb.menu_categories` có 5 danh mục, cả 5 thuộc Trung Tâm. Món của Riverside không gán được danh mục nào (S12 vẫn chặn đúng danh mục khác chi nhánh).
+- **Việc:** hỏi tôi tạo danh mục riêng cho Riverside, hay cho phép danh mục dùng chung (`branchId` rỗng).
+
+### S15. 3 đơn đã thanh toán SePay nhưng chưa hoàn tất (dữ liệu trước khi sửa S13)
+
+- **Bằng chứng:** `cmx5shhrv0001zr2e5fg3ftdk` (`CONFIRMED`, 2026-12-02), `cmxag4r2d00015yf87laubzhc` (`PREPARING`, 2026-12-05), `cmxhrazc600041o50yqdosh2r` (`PENDING`, 2026-12-10, 32.000đ). Sau khi deploy S13, chúng hiện lại ở cột chờ/đang làm.
+- **Việc:** hỏi tôi hoàn tất (để cộng điểm, trả bàn) hay để nguyên. Không tự sửa dữ liệu.
+
+---
+
 ## Đợt D — Trước khi lên VPS (chỉ làm khi tôi gọi `dot-d`)
 
 Tôi sẽ sửa xong và thêm tính năng rồi mới deploy. Đến lúc đó làm theo thứ tự:
