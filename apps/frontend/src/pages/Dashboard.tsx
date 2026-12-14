@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import Card from '@/components/ui/Card'
 import api from '@/utils/api'
+import { startOfTodayIso } from '@/utils/orderQuery'
 import { getSocket, disconnectSocket } from '@/utils/socket'
 import { useAuthStore } from '@/stores/authStore'
 import { showRealtimeNotification } from '@/utils/notifications'
@@ -190,7 +191,7 @@ export default function Dashboard() {
     try {
       const [tableRes, orderRes] = await Promise.all([
         api.get('/tables', { params: { branchId: selectedBranchId || undefined } }),
-        api.get('/orders', { params: { branchId: selectedBranchId || undefined } }),
+        api.get('/orders', { params: { branchId: selectedBranchId || undefined, openOrSince: startOfTodayIso() } }),
       ])
 
       const nextTables = Array.isArray(tableRes.data) ? (tableRes.data as TableApi[]) : []
@@ -293,8 +294,9 @@ export default function Dashboard() {
     [orders],
   )
 
+  // The list holds open orders plus today's, so count today's completions explicitly.
   const completedOrders = useMemo(
-    () => orders.filter((order) => order.status === 'COMPLETED').length,
+    () => orders.filter((order) => order.status === 'COMPLETED' && isToday(order.createdAt)).length,
     [orders],
   )
 
@@ -317,7 +319,7 @@ export default function Dashboard() {
   const stats = [
     { name: tv('Bàn đang có khách', 'Occupied tables'), value: `${activeTables}`, icon: TableCellsIcon, color: 'text-amber-600' },
     { name: tv('Đơn chờ xử lý', 'Pending orders'), value: `${pendingOrders}`, icon: ShoppingCartIcon, color: 'text-blue-600' },
-    { name: tv('Đơn hoàn thành', 'Completed orders'), value: `${completedOrders}`, icon: CheckBadgeIcon, color: 'text-emerald-600' },
+    { name: tv('Đơn hoàn thành hôm nay', 'Completed today'), value: `${completedOrders}`, icon: CheckBadgeIcon, color: 'text-emerald-600' },
     { name: tv('Doanh thu tạm thời', 'Temporary revenue'), value: formatMoney(temporaryRevenue), icon: CurrencyDollarIcon, color: 'text-green-600' },
   ]
 
@@ -326,9 +328,9 @@ export default function Dashboard() {
       { name: tv('Chờ nhận', 'Pending'), value: orders.filter((order) => order.status === 'PENDING').length },
       { name: tv('Đang làm', 'Preparing'), value: orders.filter((order) => order.status === 'PREPARING').length },
       { name: tv('Sẵn sàng', 'Ready'), value: orders.filter((order) => order.status === 'READY').length },
-      { name: tv('Hoàn tất', 'Completed'), value: orders.filter((order) => order.status === 'COMPLETED').length },
+      { name: tv('Hoàn tất hôm nay', 'Completed today'), value: completedOrders },
     ],
-    [orders],
+    [orders, completedOrders],
   )
 
   return (
