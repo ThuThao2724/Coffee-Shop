@@ -164,7 +164,7 @@ describe('OrderController', () => {
     const statusDto = { status: 'PREPARING' };
 
     controller.create(createOrderDto as any);
-    controller.findAll('t1', 'PENDING', '2026-01-01', '2026-01-31', 'b1', 'MANAGER', 'b1');
+    controller.findAll('t1', 'PENDING', '2026-01-01', '2026-01-31', 'b1', 'MANAGER', 'b1', '2026-12-12T17:00:00.000Z');
     controller.hasActiveOrdersForTable('t1');
     controller.transferOrMergeTables(tableActionDto as any, 'WAITER');
     controller.getCustomerHistory(undefined, 'CUSTOMER', 'c1', 'someone-else', '5');
@@ -182,6 +182,7 @@ describe('OrderController', () => {
       dateFrom: '2026-01-01',
       dateTo: '2026-01-31',
       branchId: 'b1',
+      openOrSince: '2026-12-12T17:00:00.000Z',
     });
     expect(orderService.hasActiveOrdersForTable).toHaveBeenCalledWith('t1');
     expect(orderService.transferOrMergeTables).toHaveBeenCalledWith(tableActionDto);

@@ -2361,12 +2361,22 @@ export class OrderService {
     return enrichedOrder;
   }
 
-  async findAll(params: { tableId?: string; status?: string; dateFrom?: string; dateTo?: string; branchId?: string }) {
+  async findAll(params: {
+    tableId?: string;
+    status?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    branchId?: string;
+    openOrSince?: string;
+  }) {
     const tableId = String(params.tableId || '').trim();
     const branchId = this.normalizeBranchId(params.branchId);
     const status = this.normalizeOrderStatus(params.status);
     const dateFrom = this.parseDateParam(params.dateFrom, 'dateFrom');
     const dateTo = this.parseDateParam(params.dateTo, 'dateTo');
+    // Staff screens (kitchen, tables, dashboard) need the open orders plus today's, not the whole
+    // history: the full list of a branch is ~10k orders and took about two seconds per refresh.
+    const openOrSince = this.parseDateParam(params.openOrSince, 'openOrSince');
 
     const where: any = {};
     if (tableId) {
@@ -2383,6 +2393,9 @@ export class OrderService {
         ...(dateFrom ? { gte: dateFrom } : {}),
         ...(dateTo ? { lte: dateTo } : {}),
       };
+    }
+    if (openOrSince) {
+      where.OR = [{ status: { in: ACTIVE_ORDER_STATUSES as any } }, { createdAt: { gte: openOrSince } }];
     }
 
     const orders = await this.prisma.order.findMany({
