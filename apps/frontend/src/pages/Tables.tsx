@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import Card from '@/components/ui/Card'
 import Button from '@/components/ui/Button'
 import api from '@/utils/api'
+import { startOfTodayIso } from '@/utils/orderQuery'
 import { TableStatus } from '@/types'
 import { RoutePageSkeleton } from '@/components/ui/PageSkeleton'
 import { maDonHangNgan, trangThaiBan, trangThaiDonHang } from '@/utils/display'
@@ -109,7 +110,7 @@ export default function Tables() {
       const cachedMenu = readPosMenuCache<MenuItemApi>(selectedBranchId || undefined)
       const [tableRes, orderRes, menuRes] = await Promise.all([
         api.get('/tables', { params: { branchId: selectedBranchId || undefined } }),
-        api.get('/orders', { params: { branchId: selectedBranchId || undefined } }),
+        api.get('/orders', { params: { branchId: selectedBranchId || undefined, openOrSince: startOfTodayIso() } }),
         cachedMenu
           ? Promise.resolve({ data: cachedMenu })
           : api.get('/orders/menu', { params: { branchId: selectedBranchId || undefined } }),

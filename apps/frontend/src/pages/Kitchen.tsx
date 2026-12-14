@@ -3,6 +3,7 @@ import toast from 'react-hot-toast'
 import Card from '@/components/ui/Card'
 import Button from '@/components/ui/Button'
 import api from '@/utils/api'
+import { startOfTodayIso } from '@/utils/orderQuery'
 import { showRealtimeNotification } from '@/utils/notifications'
 import { useUiStore } from '@/stores/uiStore'
 import { useAuthStore } from '@/stores/authStore'
@@ -182,7 +183,7 @@ export default function Kitchen() {
   const loadData = async () => {
     try {
       const [ordersRes, tablesRes, menuRes] = await Promise.all([
-        api.get('/orders', { params: { branchId: effectiveBranchId || undefined } }),
+        api.get('/orders', { params: { branchId: effectiveBranchId || undefined, openOrSince: startOfTodayIso() } }),
         api.get('/tables', { params: { branchId: effectiveBranchId || undefined } }),
         api.get('/orders/menu', { params: { branchId: effectiveBranchId || undefined } }),
       ])

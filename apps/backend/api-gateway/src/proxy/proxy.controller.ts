@@ -426,7 +426,8 @@ export class ProxyController {
       const hasStaffFilters =
         this.hasQueryValue(req, 'status') ||
         this.hasQueryValue(req, 'dateFrom') ||
-        this.hasQueryValue(req, 'dateTo');
+        this.hasQueryValue(req, 'dateTo') ||
+        this.hasQueryValue(req, 'openOrSince');
 
       if (!hasTableId || hasStaffFilters) {
         this.requireRoles(req, ['ADMIN', 'MANAGER', 'WAITER', 'BARISTA', 'STAFF']);
