@@ -6,6 +6,7 @@ import { startOfTodayIso } from '@/utils/orderQuery'
 import { getSocket, disconnectSocket } from '@/utils/socket'
 import { useAuthStore } from '@/stores/authStore'
 import { showRealtimeNotification } from '@/utils/notifications'
+import { STAFF_CHAT_ALERT_TYPES } from '@/hooks/useStaffChatAlerts'
 import { StatsCardsSkeleton, TableSkeleton } from '@/components/ui/PageSkeleton'
 import { useI18n } from '@/utils/i18n'
 import { maDonHangNgan, trangThaiDonHang } from '@/utils/display'
@@ -244,7 +245,8 @@ export default function Dashboard() {
     }
 
     const onStaffNotification = (payload: StaffNotificationPayload) => {
-      pushNotification(payload, 'SOCKET', true)
+      // Customer chat and call-staff alerts already ring from the layout listener.
+      pushNotification(payload, 'SOCKET', !STAFF_CHAT_ALERT_TYPES.includes(String(payload.type || '').toUpperCase()))
       if (typeof window !== 'undefined' && payload.createdAt) {
         localStorage.setItem(notifSyncKey, payload.createdAt)
       }

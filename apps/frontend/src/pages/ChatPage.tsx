@@ -7,7 +7,6 @@ import api from '@/utils/api'
 import { disconnectSocket, getSocket } from '@/utils/socket'
 import { useAuthStore } from '@/stores/authStore'
 import { useBranchScopeStore } from '@/stores/branchScopeStore'
-import { showRealtimeNotification } from '@/utils/notifications'
 import { ChatSkeleton } from '@/components/ui/PageSkeleton'
 import { useI18n } from '@/utils/i18n'
 import { maDonHangNgan } from '@/utils/display'
@@ -305,13 +304,6 @@ export default function ChatPage() {
       if (message.sessionId === activeChatIdRef.current) {
         setMessages((prev) => (prev.some((item) => item.id === message.id) ? prev : [...prev, message]))
         markChatSeen(message.sessionId, message.createdAt)
-      } else if (message.senderType === 'CUSTOMER') {
-        const relatedChat = chats.find((chat) => chat.id === message.sessionId)
-        showRealtimeNotification(
-          relatedChat ? tv(`Chat ${tableLabel(relatedChat.tableId)}`, `Chat ${tableLabel(relatedChat.tableId)}`) : tv('Chat mới từ khách', 'New customer chat'),
-          message.content,
-          'NEW_MESSAGE',
-        )
       }
     }
 
