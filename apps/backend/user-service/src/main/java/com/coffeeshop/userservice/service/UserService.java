@@ -158,6 +158,10 @@ public class UserService {
     private String googleOauthClientSecret;
     @Value("${app.google-oauth-callback-url:https://app.httpscoffee-demo.buzz/api/auth/google/callback}")
     private String googleOauthCallbackUrl;
+    // Phone numbers whose OTP is returned to the page instead of being sent (no SMS provider is wired up).
+    // Only these numbers: returning the code for any number would let anyone sign in as any customer.
+    @Value("${app.otp.demo-phones:}")
+    private String otpDemoPhones;
     private final Map<String, OtpEntry> otpStore = new ConcurrentHashMap<>();
     private final Map<String, List<Long>> otpRequestRateStore = new ConcurrentHashMap<>();
     private final Map<String, RefreshEntry> refreshTokenStore = new ConcurrentHashMap<>();
@@ -311,7 +315,22 @@ public class UserService {
         String maskedPhone = phone.length() >= 7
                 ? phone.substring(0, 3) + "****" + phone.substring(phone.length() - 3)
                 : phone;
+        if (isOtpDemoPhone(phone)) {
+            return new OtpResponse("OTP demo", maskedPhone, OTP_EXPIRES_SECONDS, otp);
+        }
         return new OtpResponse("OTP da duoc gui", maskedPhone, OTP_EXPIRES_SECONDS);
+    }
+
+    private boolean isOtpDemoPhone(String phone) {
+        if (phone == null || otpDemoPhones == null || otpDemoPhones.isBlank()) {
+            return false;
+        }
+        for (String demoPhone : otpDemoPhones.split(",")) {
+            if (phone.equals(normalizePhone(demoPhone))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public CustomerAuthResponse verifyCustomerOtp(OtpVerifyRequest req) {

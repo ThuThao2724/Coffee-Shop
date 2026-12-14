@@ -822,6 +822,8 @@ export default function CustomerMenu() {
   const [authPassword, setAuthPassword] = useState('')
   const [authPhone, setAuthPhone] = useState('')
   const [authOtp, setAuthOtp] = useState('')
+  // OTP of a demo number, returned by the server instead of an SMS (OTP_DEMO_PHONES on the server).
+  const [demoOtp, setDemoOtp] = useState('')
   const [requestingOtp, setRequestingOtp] = useState(false)
   const [authSubmitting, setAuthSubmitting] = useState(false)
   const [loadingCustomerData, setLoadingCustomerData] = useState(false)
@@ -1354,8 +1356,15 @@ export default function CustomerMenu() {
     }
     setRequestingOtp(true)
     try {
-      await api.post('/auth/otp/request', { phone, purpose: customerAuthTab })
-      toast.success('OTP da duoc gui (hieu luc 5 phut)')
+      const { data } = await api.post<{ demoOtp?: string }>('/auth/otp/request', { phone, purpose: customerAuthTab })
+      if (data?.demoOtp) {
+        setDemoOtp(data.demoOtp)
+        setAuthOtp(data.demoOtp)
+        toast.success('Số demo: mã OTP hiện ngay bên dưới (hiệu lực 5 phút)')
+      } else {
+        setDemoOtp('')
+        toast.success('OTP đã được gửi (hiệu lực 5 phút)')
+      }
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Không gửi được OTP')
     } finally {
@@ -1408,6 +1417,7 @@ export default function CustomerMenu() {
       setCustomerAuthOpen(false)
       setAuthPassword('')
       setAuthOtp('')
+      setDemoOtp('')
       toast.success('Đăng nhập thành công')
       await loadCustomerData(data.accessToken)
     } catch (error: any) {
@@ -3904,7 +3914,10 @@ export default function CustomerMenu() {
                   <div className="flex gap-2">
                     <input
                       value={authPhone}
-                      onChange={(e) => setAuthPhone(e.target.value)}
+                      onChange={(e) => {
+                        setAuthPhone(e.target.value)
+                        setDemoOtp('')
+                      }}
                       className={`${fieldClass} flex-1`}
                       placeholder="Số điện thoại nhận OTP (ví dụ: 09xxxxxxxx)"
                       required
@@ -3925,6 +3938,11 @@ export default function CustomerMenu() {
                     placeholder="Mã OTP 6 số"
                     required
                   />
+                  {demoOtp && (
+                    <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                      Mã OTP (số demo, không gửi SMS): <strong className="tracking-widest">{demoOtp}</strong>
+                    </p>
+                  )}
                   {customerAuthTab === 'REGISTER' && (
                     <input
                       value={authEmail}
