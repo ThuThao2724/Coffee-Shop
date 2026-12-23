@@ -20,7 +20,6 @@ type TopProductsResponse = { daysUsed: number; sessions: TopSession[] };
 type HourRow = { dow: number; h: number; revenue: number; orders: number; days: number };
 type HourStat = { h: number; rev: number; ord: number };
 type WxDay = { date: string; mm: number | null; prob: number | null; isRain: boolean | null };
-type WxStats = { rainyDays: number; dryDays: number; rainFactor: number | null; dryFactor: number | null };
 
 const DEFAULT_SPLIT: DaySlots = { morning: 0.3, noon: 0.4, evening: 0.3 };
 const SLOTS = [
@@ -55,13 +54,13 @@ export default function ForecastDayDetail({ data, branchId }: { data: ForecastPo
   const [topLoading, setTopLoading] = useState(false);
   const [topError, setTopError] = useState(false);
   const [profile, setProfile] = useState<HourRow[]>([]);
-  const [weather, setWeather] = useState<{ days: WxDay[]; stats: WxStats } | null>(null);
+  const [weather, setWeather] = useState<{ days: WxDay[] } | null>(null);
 
   useEffect(() => {
     if (!branchId) return;
     let cancelled = false;
     api
-      .get<{ days: WxDay[]; stats: WxStats }>("/ai/forecast/weather", { params: { branchId }, timeout: 30000 })
+      .get<{ days: WxDay[] }>("/ai/forecast/weather", { params: { branchId }, timeout: 30000 })
       .then((res) => { if (!cancelled) setWeather(res.data); })
       .catch(() => { if (!cancelled) setWeather(null); });
     return () => { cancelled = true; };
@@ -69,7 +68,6 @@ export default function ForecastDayDetail({ data, branchId }: { data: ForecastPo
 
   const wxOf = (iso: string) => weather?.days.find((d) => d.date === iso);
   const wx = day ? wxOf(day.date) : undefined;
-  const wxReliable = !!weather && weather.stats.rainyDays >= 15 && weather.stats.dryDays >= 15;
 
   useEffect(() => {
     if (!branchId) return;
@@ -248,23 +246,6 @@ export default function ForecastDayDetail({ data, branchId }: { data: ForecastPo
             {wx.mm != null ? ` (${wx.mm.toFixed(1)} mm` : ""}
             {wx.prob != null ? `, khả năng mưa ${wx.prob}%` : ""}
             {wx.mm != null ? ")" : ""}
-          </p>
-        )}
-        {wxReliable && weather && weather.stats.rainFactor && weather.stats.dryFactor && (
-          <div className="mb-4 grid grid-cols-2 gap-3 text-sm">
-            <div className="rounded-xl bg-sky-50 p-3 ring-1 ring-sky-300">
-              <div className="text-xs text-slate-500">Nếu ngày mưa</div>
-              <div className="text-lg font-bold">{vnd(day.forecast * weather.stats.rainFactor)}</div>
-            </div>
-            <div className="rounded-xl bg-amber-50 p-3 ring-1 ring-amber-300">
-              <div className="text-xs text-slate-500">Nếu ngày không mưa</div>
-              <div className="text-lg font-bold">{vnd(day.forecast * weather.stats.dryFactor)}</div>
-            </div>
-          </div>
-        )}
-        {weather && !wxReliable && (
-          <p className="mb-3 text-xs text-slate-500">
-            Chưa đủ ngày không mưa trong lịch sử ({weather.stats.dryDays} ngày, cần ít nhất 15) để so sánh doanh thu mưa và không mưa.
           </p>
         )}
 
