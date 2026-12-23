@@ -7,3 +7,6 @@
 CVE-2026-47884 exp:2027-03-01
 # - SSE stream corruption with view fragments: HrRealtimeHub sends JSON data events, never view fragments.
 CVE-2026-47890 exp:2027-03-01
+# - spring-web 6.2.19, missing SameSite on WebFlux cookies served by the Jetty 12 reactive adapter:
+#   both services are Spring MVC on embedded Tomcat, with no WebFlux and no Jetty.
+CVE-2026-47889 exp:2027-03-01
