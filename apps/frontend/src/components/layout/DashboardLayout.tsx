@@ -7,6 +7,7 @@ import { cn } from '@/utils/cn'
 import { canAccessPath, getDefaultPathForRole, normalizeRole } from '@/utils/rbac'
 import toast from 'react-hot-toast'
 import { useNotificationStore } from '@/stores/notificationStore'
+import { useStaffChatAlerts } from '@/hooks/useStaffChatAlerts'
 
 function AccessDeniedRedirect({ to, message }: { to: string; message: string }) {
   useEffect(() => {
@@ -22,6 +23,7 @@ export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const notificationsCount = useNotificationStore((state) => state.unreadCount)
+  useStaffChatAlerts()
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />

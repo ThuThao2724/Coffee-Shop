@@ -182,6 +182,12 @@ export class ChatController {
   ) {
     const message = await this.chatService.createMessage({ ...dto, sessionId });
     this.chatGateway.emitMessageToSession(sessionId, message);
+    if (String(dto?.senderType || '').toUpperCase() === 'CUSTOMER') {
+      const session = await this.chatService.getSessionById(sessionId);
+      if (session) {
+        await this.chatGateway.notifyStaffOfCustomerMessage(session, message);
+      }
+    }
     return message;
   }
 
