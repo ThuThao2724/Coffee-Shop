@@ -71,6 +71,17 @@ class UserServiceOtpDemoTest {
     }
 
     @Test
+    void returnsTheCodeForEveryNumber_whenTheListIsAStar() {
+        UserService service = service("*");
+
+        OtpResponse response = service.requestCustomerOtp(request("0912345678"));
+
+        assertTrue(response.getDemoOtp() != null && response.getDemoOtp().matches("\\d{6}"));
+        assertDoesNotThrow(() -> ReflectionTestUtils.invokeMethod(
+                service, "verifyAndConsumeOtp", "0912345678", "LOGIN", response.getDemoOtp()));
+    }
+
+    @Test
     void neverReturnsTheCodeWhenNoDemoNumberIsSet() {
         assertNull(service("").requestCustomerOtp(request("0900000001")).getDemoOtp());
         assertNull(service(null).requestCustomerOtp(request("0900000001")).getDemoOtp());
